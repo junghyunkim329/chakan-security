@@ -5,9 +5,9 @@ from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 
-from IDS.canids.model import Frame, label_family
-from IDS.canids.source import Source
-from IDS.canids.profile import ProfileBuilder, seal_policy, validate_policy
+from IDPS.canids.model import Frame, label_family
+from IDPS.canids.source import Source
+from IDPS.canids.profile import ProfileBuilder, seal_policy, validate_policy
 
 
 HEADER = 'Interface,Timestamp,Arbitration_ID,DLC,Data,Label\n'

@@ -50,7 +50,7 @@ def fit(args):
 
 
 def main():
-    parser=argparse.ArgumentParser(description='External CAN IDS analysis. Run IDS/build/canids directly for detection.')
+    parser=argparse.ArgumentParser(description='External CAN IDS analysis. Run IDPS/build/canids directly for detection.')
     commands=parser.add_subparsers(dest='mode',required=True)
     for mode in ('fit','evaluate'):
         p=commands.add_parser(mode)

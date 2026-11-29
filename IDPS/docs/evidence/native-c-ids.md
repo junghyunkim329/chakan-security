@@ -6,7 +6,7 @@
 
 | 구성 | 책임 |
 | --- | --- |
-| `IDS/build/canids` | C11 독립 프로세스. 정책 JSON·출처·hash 검증, ZIP/CSV 입력, frame 판정, 버퍼링한 JSONL, 실행 manifest·runtime 기록 |
+| `IDPS/build/canids` | C11 독립 프로세스. 정책 JSON·출처·hash 검증, ZIP/CSV 입력, frame 판정, 버퍼링한 JSONL, 실행 manifest·runtime 기록 |
 | `src/canids.c` | `(bus * 2048 + CAN ID)` 직접 인덱스, DLC·직전 수신·1초 window 네 규칙. 실행 파일에 object로 직접 링크 |
 | `src/runtime_policy.c` | json-c 정책 검증, 정렬·ASCII escape 기준 canonical SHA-256, 원본·실행 파일·산출물 digest |
 | `src/runtime_input.c` | libarchive ZIP stream, 재사용 CSV record, 정확한 microsecond·물리 line·truth-free frame fingerprint |
@@ -40,7 +40,7 @@ C policy loader는 Python 정책의 완료된 학습 출처와 건수·ID/DLC·�
 
 ## 실제 검증 결과
 
-원래 AutoHack 시험 2,711,497 frame을 고정 정책으로 독립 C에 입력하고 별도 Python 평가에서 TP 144,840·FP 62,583·TN 2,494,597·FN 9,477을 확인했다. 기존 결과와 같고 탐지 규칙 수치는 재조정하지 않았다. 전체 event 대조와 반복 성능 측정은 로컬 `IDS/docs/results/20261125_native_ids/`에 기록한다.
+원래 AutoHack 시험 2,711,497 frame을 고정 정책으로 독립 C에 입력하고 별도 Python 평가에서 TP 144,840·FP 62,583·TN 2,494,597·FN 9,477을 확인했다. 기존 결과와 같고 탐지 규칙 수치는 재조정하지 않았다. 전체 event 대조와 반복 성능 측정은 로컬 `IDPS/docs/results/20261125_native_ids/`에 기록한다.
 
 두 경로에 같은 원본·고정 정책·네 규칙·전체 JSONL 이벤트를 사용하며 외부 사후 평가 시간은 실행 성능에 합치지 않는다. 기존 Python/FFI 비교 harness에도 같은 8192-byte buffering과 record-read→write 측정을 적용했다. 양쪽 모두 **254,885개 이벤트, 208,144,249 byte, 26,551회 flush**로 기록량이 같았다. 기존 FFI reference는 변경 전 실행 코드·C library를 로컬 snapshot으로 고정했다.
 
@@ -64,6 +64,6 @@ Native 실행에서 ring의 초기 capacity 합계는 8,114 slot, 부하 후 16,
 
 최종 테스트는 **77개 통과**, native CTest 1개 통과다. 독립 검토의 non-finite 정책 값과 유효 DEL 문자의 정책 hash 호환성을 실패 테스트로 재현해 같은 검증 수정 단계에서 해결했다. NaN·Infinity 거부와 정상·DEL 정책 실행 및 C core는 ASan·UBSan·LeakSanitizer 검사를 통과했다. LeakSanitizer는 ptrace 제약 때문에 승인된 sandbox 외부 실행으로 검사했다. 미뤄둔 검토 항목은 없다.
 
-로컬 결과는 `IDS/docs/results/20261125_native_ids/`의 `benchmark-final.json`, `native-final-1/`~`native-final-3/`, `ffi-final-1/`~`ffi-final-3/`, `analysis-verified/`, `audit.json`, `sanitizers.json` 및 실행 스크립트에 보관했다. 이 경로는 새 checkout에 포함된 파일 링크가 아니라 실행 식별자다. 원본·binary·실행별 결과와 스크립트는 로컬 전용 보관 정책을 따른다.
+로컬 결과는 `IDPS/docs/results/20261125_native_ids/`의 `benchmark-final.json`, `native-final-1/`~`native-final-3/`, `ffi-final-1/`~`ffi-final-3/`, `analysis-verified/`, `audit.json`, `sanitizers.json` 및 실행 스크립트에 보관했다. 이 경로는 새 checkout에 포함된 파일 링크가 아니라 실행 식별자다. 원본·binary·실행별 결과와 스크립트는 로컬 전용 보관 정책을 따른다.
 
 파일 입력의 모든 frame 수와 이벤트가 일치하고 skip/write failure가 없다는 것은 파일 처리 검증이다. SocketCAN kernel 수신 유실은 `null`로 남기며 ‘실제 CAN frame 유실 0’으로 표현하지 않는다. 기존 1초 SIL 합격, 모든 공격 탐지 또는 양산·실차 실시간성을 주장하지 않는다. R155 누적 §7.3.6·7.3.7과 지정 KISA 매뉴얼 7·17쪽은 시험·증거 추적 근거이고, 이 프로그램의 버퍼 수치나 CPU/RSS 목표를 정한 규정은 아니다.

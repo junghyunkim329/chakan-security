@@ -17,7 +17,7 @@ TEST = HEADER + 'C-CAN,1,100,2,01 02,Normal\nC-CAN,1.01,777,2,01 02,DoS\nC-CAN,1
 
 
 def run(*args):
-    return subprocess.run([sys.executable,'-m','IDS.canids',*map(str,args)],cwd=ROOT,
+    return subprocess.run([sys.executable,'-m','IDPS.canids',*map(str,args)],cwd=ROOT,
                           text=True,capture_output=True,timeout=20)
 
 

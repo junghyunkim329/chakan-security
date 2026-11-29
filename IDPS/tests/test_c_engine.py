@@ -5,10 +5,10 @@ import subprocess
 
 import pytest
 
-from IDS.canids.c_engine import CDetector
-from IDS.canids.engine import Detector
-from IDS.canids.model import Frame
-from IDS.canids.profile import seal_policy
+from IDPS.canids.c_engine import CDetector
+from IDPS.canids.engine import Detector
+from IDPS.canids.model import Frame
+from IDPS.canids.profile import seal_policy
 
 ROOT=Path(__file__).resolve().parents[1]
 

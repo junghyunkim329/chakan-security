@@ -10,8 +10,8 @@ from zipfile import ZipFile, ZIP_STORED
 
 import pytest
 
-from IDS.canids.model import Frame
-from IDS.canids.profile import ProfileBuilder, seal_policy
+from IDPS.canids.model import Frame
+from IDPS.canids.profile import ProfileBuilder, seal_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = 'Interface,Timestamp,Arbitration_ID,DLC,Data,Label\n'
@@ -24,7 +24,7 @@ ROWS = ('C-CAN,1,100,2,01 02,Normal\n'
 @pytest.fixture(scope='session')
 def native_binary(tmp_path_factory):
     build = tmp_path_factory.mktemp('native-ids-build')
-    for cmd in (['cmake', '-S', str(ROOT/'IDS'), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release'],
+    for cmd in (['cmake', '-S', str(ROOT/'IDPS'), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release'],
                 ['cmake', '--build', str(build)]):
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         assert r.returncode == 0, r.stdout + r.stderr

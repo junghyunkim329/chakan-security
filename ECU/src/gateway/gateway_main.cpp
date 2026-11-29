@@ -24,6 +24,7 @@
 
 #include "body_control.hpp"
 #include "can_input_validator.hpp"
+#include "idps_adapter.hpp"
 #include "lin_master.hpp"
 #include "sil_diag_gen.h"
 #include "sil/heartbeat.h"
@@ -98,6 +99,7 @@ struct Gateway {
 	std::atomic<std::uint64_t> diag_frames{0};
 	std::shared_ptr<vsomeip::application> app;
 	std::unique_ptr<BodyNode> body;
+	std::unique_ptr<IdpsAdapter> idps;
 
 	std::array<std::uint8_t, sil::services::VehicleStateData::kSize> payload_bytes(std::uint32_t seq)
 	{
@@ -129,12 +131,17 @@ void can_rx_loop(Gateway &gw, int fd)
 			continue;
 		const std::int64_t t = now_ns();
 		if (is_diag_id(fr.can_id)) { // ISO-TP diagnostic traffic is handled by doip_gateway, not a PDU
+			if (gw.idps) gw.idps->diagnostic(fr,t);
 			gw.diag_frames++;
 			continue;
 		}
 		sil_pdu_frame_t out{};
-		std::lock_guard<std::mutex> lk(gw.mtx);
-		gw.cache.on_frame(gw.validator.validate(fr, out), out, t);
+		const sil_status_t status=gw.validator.validate(fr,out);
+		if (gw.idps) gw.idps->apply(fr,out,status,t,gw.cache,gw.mtx);
+		else {
+			std::lock_guard<std::mutex> lk(gw.mtx);
+			gw.cache.on_frame(status,out,t);
+		}
 		gw.frames_read++;
 	}
 }
@@ -325,6 +332,15 @@ void print_report(Gateway &gw)
 			    static_cast<unsigned long long>(h.rejected));
 	}
 	std::printf("]");
+	if (gw.idps) {
+		const auto s=gw.idps->stats();
+		std::printf(", \"idps\": {\"blocked_frames\": %llu, \"observations\": %llu, \"sent\": %llu, \"queue_drops\": %llu,"
+			" \"failures\": %llu, \"bypasses\": %llu, \"ack_failures\": %llu, \"max_query_ns\": %llu, \"last_rpm\": %u}",
+			static_cast<unsigned long long>(gw.idps->blocked()),static_cast<unsigned long long>(s.observations),
+			static_cast<unsigned long long>(s.sent),static_cast<unsigned long long>(s.queue_drops),
+			static_cast<unsigned long long>(s.failures),static_cast<unsigned long long>(s.bypasses),
+			static_cast<unsigned long long>(s.ack_failures),static_cast<unsigned long long>(s.max_query_ns),gw.cache.snapshot(t).rpm);
+	}
 	if (gw.body) {
 		using sil::lin::Slave;
 		std::lock_guard<std::mutex> bl(gw.body->mtx);
@@ -353,6 +369,8 @@ void print_report(Gateway &gw)
 int main(int argc, char **argv)
 {
 	const char *ifname = nullptr, *lin_ifname = nullptr;
+	const char *idps_socket=nullptr,*idps_mode=nullptr,*idps_hash=nullptr,*idps_recovery=nullptr,*idps_marker=nullptr,*idps_run=nullptr;
+	std::uint64_t idps_timeout=0;
 	double duration_s = 0.0;
 
 	bool bad_args = false;
@@ -364,12 +382,34 @@ int main(int argc, char **argv)
 			duration_s = std::strtod(argv[++i], nullptr);
 		else if (std::strcmp(argv[i], "--lin-iface") == 0 && i + 1 < argc)
 			lin_ifname = argv[++i];
+		else if (std::strcmp(argv[i],"--idps-socket")==0 && i+1<argc) idps_socket=argv[++i];
+		else if (std::strcmp(argv[i],"--idps-mode")==0 && i+1<argc) idps_mode=argv[++i];
+		else if (std::strcmp(argv[i],"--idps-policy-sha256")==0 && i+1<argc) idps_hash=argv[++i];
+		else if (std::strcmp(argv[i],"--idps-recovery")==0 && i+1<argc) idps_recovery=argv[++i];
+		else if (std::strcmp(argv[i],"--idps-marker")==0 && i+1<argc) idps_marker=argv[++i];
+		else if (std::strcmp(argv[i],"--idps-run-id")==0 && i+1<argc) idps_run=argv[++i];
+		else if (std::strcmp(argv[i],"--idps-timeout-us")==0 && i+1<argc) {
+			const char *value=argv[++i]; char *end=nullptr; errno=0;
+			idps_timeout=std::strtoull(value,&end,10);
+			if (!*value || *value=='-' || errno || *end || !idps_timeout) bad_args=true;
+		}
 		else
 			bad_args = true;
 	}
 	if (bad_args || ifname == nullptr || duration_s < 0.0) {
 		std::fprintf(stderr, "usage: %s --iface <can-if> [--lin-iface <lin-if>] [--duration-s <sec>]\n", argv[0]);
 		return 2;
+	}
+	const bool idps_enforce=idps_mode && !std::strcmp(idps_mode,"enforce");
+	const bool any_idps=idps_socket || idps_mode || idps_hash || idps_recovery || idps_timeout || idps_marker || idps_run;
+	if (any_idps) {
+		if (!idps_socket || !idps_mode || (!idps_enforce && std::strcmp(idps_mode,"observe")) || !idps_recovery ||
+			(std::strcmp(idps_recovery,"reconnect") && std::strcmp(idps_recovery,"restart")) ||
+			(idps_enforce && (!idps_hash || !idps_timeout)) || (!idps_enforce && (idps_hash || idps_timeout))) {
+			std::fprintf(stderr,"IDPS requires explicit socket, mode, recovery, marker/run-id; enforce also needs policy SHA-256 and timeout-us\n"); return 2;
+		}
+		std::string why;
+		if (!idps_owned_interface(ifname,idps_marker,idps_run,why)) { std::fprintf(stderr,"%s\n",why.c_str()); return 2; }
 	}
 
 	// SIGINT/SIGTERM are handled by a dedicated thread
@@ -384,6 +424,10 @@ int main(int argc, char **argv)
 		return 1;
 
 	Gateway gw;
+	if (any_idps) {
+		gw.idps=std::make_unique<IdpsAdapter>(idps_socket,idps_enforce,idps_timeout,idps_hash,!std::strcmp(idps_recovery,"reconnect"),ifname);
+		if (!gw.idps->valid()) { std::fprintf(stderr,"invalid IDPS configuration\n"); close(fd); return 2; }
+	}
 	if (lin_ifname) {
 		int lfd = open_can(lin_ifname);
 		if (lfd < 0) {

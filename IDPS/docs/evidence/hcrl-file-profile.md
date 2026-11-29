@@ -52,11 +52,11 @@ HCRL은 A1·A3·A4의 **참고 공격 자료**로 활용할 수 있지만 위 �
 
 ## 로컬 결과와 재현
 
-실행 식별자: `IDS/docs/results/20261124_hcrl_profile/`. 이 폴더는 프로젝트 결과 보관 정책에 따라 Git에 포함되지 않는다. 아래 명령과 파일은 해당 실행 환경의 로컬 원본·스크립트를 가리키며 새 checkout에 포함된 실행 도구를 뜻하지 않는다.
+실행 식별자: `IDPS/docs/results/20261124_hcrl_profile/`. 이 폴더는 프로젝트 결과 보관 정책에 따라 Git에 포함되지 않는다. 아래 명령과 파일은 해당 실행 환경의 로컬 원본·스크립트를 가리키며 새 checkout에 포함된 실행 도구를 뜻하지 않는다.
 
 ```bash
-python3 IDS/docs/results/20261124_hcrl_profile/analyze.py
-python3 IDS/docs/results/20261124_hcrl_profile/verify.py
+python3 IDPS/docs/results/20261124_hcrl_profile/analyze.py
+python3 IDPS/docs/results/20261124_hcrl_profile/verify.py
 ```
 
 - `manifest.json`: 원본·분석 스크립트 hash, ZIP CRC, 환경·명령.

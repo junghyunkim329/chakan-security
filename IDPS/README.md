@@ -1,10 +1,14 @@
-# IDS
+# IDPS
 
-Phase 7 작업 위치. **독립 C11 실행 프로그램 + 외부 Python 분석 도구**로 구성한 파일 기반 IDS를 구현했다. AutoHack이 주 데이터셋이다.
+Phase 7 작업 위치. **독립 C11 파일 IDS + Gateway에 연결한 C IDPS worker + 외부 Python 분석 도구**로 구성한다. 파일 실험의 주 데이터셋은 AutoHack이며 Gateway의 live SIL 정책과 구분한다.
+
+2026-11-28: 실제 vxcan에서 관측·등록 패턴 실제 차단·worker 강제 종료 뒤 기존 처리 유지의 세 시험을 통과했다. 각 80 frame을 처리했고, 차단 모드에서 시험 패턴 10건을 거부했다. 정책·명시적 실행값·실차와의 차이·남은 검증은 [Gateway IDPS 구현 기록](docs/evidence/gateway-idps.md)을 따른다. 양산·실차 예방 성능 검증을 의미하지 않는다.
+
+사용자 요청에 따라 작업 폴더를 `IDS/`에서 `IDPS/`로 변경했다. 빌드와 `python3 -m IDPS.canids` 명령은 새 경로를 사용한다. 원본 데이터와 과거 실행 기록의 내용은 보존했으며 기록 안의 이전 경로는 당시의 provenance다. 이전 CMake build는 Git에서 제외한 `build-before-rename/`에 보존하고 `build/`는 새 경로에서 다시 생성했다.
 
 CAN A1~A8의 탐지 조건, 기대 이벤트, 시험·기록 기준과 구현 전 미정 항목은 [CAN IDS 제작 기준](IDS_제작_기준.md)에 정리한다.
 
-대시보드 연동과 향후 IDPS 확장 방향은 제작 기준 §6.1~6.2에 포함한다. C가 정책 검증·ZIP/CSV 입력·네 가지 프로파일 이상 규칙·이벤트 기록을 직접 수행한다. Python은 정상 프로파일 생성과 완료된 C 실행의 사후 평가를 담당한다. native SocketCAN 수집·대시보드·예방 기능은 후속 범위다.
+대시보드 연동과 IDPS 확장 방향은 제작 기준 §6.1~6.2에 포함한다. 파일 IDS의 C 프로그램이 정책 검증·ZIP/CSV 입력·네 가지 프로파일 이상 규칙·이벤트 기록을 직접 수행한다. Python은 정상 프로파일 생성과 완료된 C 실행의 사후 평가를 담당한다. 파일 IDS 자체의 SocketCAN 입력과 대시보드는 후속 범위다. live CAN은 위 Gateway adapter가 수신하며, 별도 C worker의 등록 패턴 판정과 연결한다.
 
 CAN 데이터셋 실험의 적용 기준은 제작 기준 §3.3에 둔다. **AutoHack을 제작·평가의 주 데이터셋으로 사용하고, HCRL은 먼저 분석한 비교 자료로 사용한다.** 파일 분석으로 IDS를 검증한 뒤 가상 CAN 재생으로 연동을 확인한다. ROAD는 한계 분석 근거로 사용한다. 외부 차량 데이터에 기존 SIL의 ID·CRC·counter 정의를 자동 적용하지 않는다.
 
@@ -44,7 +48,7 @@ ROAD는 [논문](https://doi.org/10.1371/journal.pone.0296879)을 통한 탐지 
 
 ### 원본 데이터는 GitHub에 포함하지 않음
 
-사용한 데이터셋 ZIP·CSV·정상 주행 로그와 실행별 정책·이벤트·결과는 로컬 `IDS/docs/results/`에만 보관하고 `.gitignore`로 제외한다. 저장소에는 구현·테스트·재현 명령과 선별한 분석 근거를 남긴다. 원본은 위 공식 출처에서 별도로 확보해야 한다. 이 보관 방침은 원저작자의 라이선스 조건을 변경하지 않는다.
+사용한 데이터셋 ZIP·CSV·정상 주행 로그와 실행별 정책·이벤트·결과는 로컬 `IDPS/docs/results/`에만 보관하고 `.gitignore`로 제외한다. 저장소에는 구현·테스트·재현 명령과 선별한 분석 근거를 남긴다. 원본은 위 공식 출처에서 별도로 확보해야 한다. 이 보관 방침은 원저작자의 라이선스 조건을 변경하지 않는다.
 
 ## 빌드·실행
 
@@ -52,10 +56,10 @@ ROAD는 [논문](https://doi.org/10.1371/journal.pone.0296879)을 통한 탐지 
 
 ```bash
 sudo apt-get install -y build-essential cmake pkg-config libjson-c-dev libarchive-dev libssl-dev
-cmake -S IDS -B IDS/build -DCMAKE_BUILD_TYPE=Release
-cmake --build IDS/build
-ctest --test-dir IDS/build --output-on-failure
-python3 -m pytest -q IDS/tests
+cmake -S IDPS -B IDPS/build -DCMAKE_BUILD_TYPE=Release
+cmake --build IDPS/build
+ctest --test-dir IDPS/build --output-on-failure
+python3 -m pytest -q IDPS/tests
 ```
 
 원본 ZIP을 별도로 준비하고 `/path/to/Autohack2025_Dataset.zip`을 실제 경로로 바꾼다. policy와 결과 경로는 새 경로여야 한다. 아래 세 단계는 별도 프로세스이며, 이미 고정 정책이 있으면 C 탐지 실행에 Python이 필요하지 않다.
@@ -63,31 +67,31 @@ python3 -m pytest -q IDS/tests
 **1. 외부 Python 도구로 학습 Normal 기준 정책 생성**
 
 ```bash
-python3 -m IDS.canids fit \
+python3 -m IDPS.canids fit \
   --input /path/to/Autohack2025_Dataset.zip \
   --member Autohack2025_Dataset/Interface/train/autohack_train_both_interface.csv \
-  --output IDS/docs/results/demo/policy.json
+  --output IDPS/docs/results/demo/policy.json
 ```
 
 **2. 독립 C 프로그램으로 탐지**
 
 ```bash
-./IDS/build/canids \
+./IDPS/build/canids \
   --input /path/to/Autohack2025_Dataset.zip \
   --member Autohack2025_Dataset/Interface/test/autohack_test_both_interface.csv \
-  --policy IDS/docs/results/demo/policy.json \
-  --output-dir IDS/docs/results/demo/native
+  --policy IDPS/docs/results/demo/policy.json \
+  --output-dir IDPS/docs/results/demo/native
 ```
 
 **3. 외부 Python 도구로 C 이벤트와 정답을 비교**
 
 ```bash
-python3 -m IDS.canids evaluate \
-  --run-dir IDS/docs/results/demo/native \
+python3 -m IDPS.canids evaluate \
+  --run-dir IDPS/docs/results/demo/native \
   --input /path/to/Autohack2025_Dataset.zip \
   --member Autohack2025_Dataset/Interface/test/autohack_test_both_interface.csv \
-  --policy IDS/docs/results/demo/policy.json \
-  --output-dir IDS/docs/results/demo/analysis
+  --policy IDPS/docs/results/demo/policy.json \
+  --output-dir IDPS/docs/results/demo/analysis
 ```
 
 C 입력은 `Interface,Timestamp,Arbitration_ID,DLC,Data` 또는 마지막에 `Label`이 있는 CSV다. ZIP에는 정확한 `--member`를 지정한다. C는 Label을 판정에 사용하지 않는다. 외부 `fit`·`evaluate`는 Label이 함께 있는 `both_interface.csv`를 사용한다.

@@ -1,10 +1,10 @@
 # CAN IDS 제작 기준
 
-문서 기준일: 2026-11-24
+문서 기준일: 2026-11-28
 
 대상: Phase 7 공격·IDS 담당자
 
-상태: CAN A1~A8의 목표 기준과 데이터셋·대시보드·IDPS 확장 방향을 정리한다. 외부 AutoHack용 독립 C11 파일 IDS와 외부 Python 분석·평가 도구를 구현했다. 기존 네 규칙과 정책 수치를 유지하며 현재 실행 구조는 [독립 C 구현](docs/evidence/native-c-ids.md)을 따른다. 전체 SIL 시나리오·native SocketCAN 수집·가상 CAN 재생·대시보드·IDPS는 후속 범위다.
+상태: CAN A1~A8의 목표 기준과 데이터셋·대시보드·IDPS 확장 방향을 정리한다. 외부 AutoHack용 독립 C11 파일 IDS와 외부 Python 분석·평가 도구를 구현했다. 기존 네 규칙과 정책 수치를 유지하며 파일 실행 구조는 [독립 C 구현](docs/evidence/native-c-ids.md)을 따른다. 별도 C IDPS worker와 기존 Gateway 연결은 실제 vxcan에서 관측·등록 패턴 추가 거부·worker crash 시 기존 처리 유지 시험을 통과했다. 범위와 실차 차이는 [Gateway IDPS 구현 기록](docs/evidence/gateway-idps.md)을 따른다. 전체 공격 시나리오·AutoHack 가상 CAN 재생·대시보드·양산 예방 검증 완료를 뜻하지 않는다.
 
 ## 1. 목적과 적용 범위
 
@@ -14,7 +14,7 @@
 
 2026-11-24 사용자 확정: **실제 데이터와 확인한 차량 동작을 기준으로 IDS를 제작하며, 기존 프로젝트 가정·선택값과 충돌하면 실제 데이터를 우선한다.** [project.md](../project.md) §2.1.1에 이 우선순위를 반영한다. 실제 데이터에 맞춰 기준서·해당 configuration·이 문서를 함께 수정하고, 확인되지 않은 OEM 값을 임시로 만들지 않는다. 사용자 제공 「08. 공격 시나리오 계획」의 **CAN A1~A8**을 이번 범위로 한다. DoIP/UDS B1~B3, SOME/IP C1~C3, LIN D1~D2의 탐지 규칙은 후속 범위다. 단, 같은 CAN에서 정상적으로 흐르는 ISO-TP 진단 트래픽은 구분해야 한다.
 
-IDS는 이상을 탐지하고 기록하며, **대시보드 연동과 향후 IDPS 확장**을 고려해 제작한다(2026-11-24 사용자 지정, `project.md` §10.1). 탐지·기록·표시를 구분하고, 이후 예방 정책과 실행 결과를 연결할 수 있게 한다. 현재 단계에서 자동 대응을 활성화하지 않으며 구체적인 차단 방식과 권한은 후속 설계에서 확정한다.
+IDS는 이상을 탐지하고 기록하며, **대시보드 연동과 IDPS 확장**을 고려해 제작한다(2026-11-24 사용자 지정, `project.md` §10.1). 탐지·기록·표시를 구분한다. 파일 IDS의 네 규칙은 관측 전용을 유지한다. 2026-11-28 Gateway 연동은 별도의 명시적 SIL 등록 패턴 정책에 한정해 추가 거부하며, 실행자가 timeout·정책 hash·복구 방식을 지정해야 한다. 이 시험용 정책이 OEM 배포값을 대신하지 않는다. 작업 폴더는 사용자 요청에 따라 `IDS/`에서 `IDPS/`로 변경했다.
 
 §4·§5.1의 ID·주기·범위·임계값·1초 합격 시간은 현재 SIL의 **프로젝트 선택값**이다. RAV4의 OEM 요구사항이나 R155가 지정한 수치가 아니다. SIL 시험에는 현재 공통 CAN 정의를 사용하며, 주 데이터셋 AutoHack에는 해당 차량·버스의 실제 원본과 확인한 정의를 사용한다. `project.md` §2.2의 RAV4 가솔린 전환은 아직 완료되지 않았으며 전환 시 counter/checksum·주기·범위와 fixture를 다시 검토하고 검증한다.
 
@@ -30,7 +30,7 @@ IDS는 이상을 탐지하고 기록하며, **대시보드 연동과 향후 IDPS
 | [tools/sil_can/codec.py](../tools/sil_can/codec.py) | `unpack`, `check_values`, `CounterChecker`, CRC 계산 | 기존 검사 의미와 오류 종류를 재사용·대조 |
 | [ECU/src/gateway/can_input_validator.cpp](../ECU/src/gateway/can_input_validator.cpp) | frame 형식과 검사 순서 | ECU/Gateway와 IDS 판정의 일관성 확인 |
 
-`project.md` §11.2의 SIL 정책 원본 계획은 `config/security-policy.yaml`이며 이 파일은 아직 없다. 외부 AutoHack 실행은 `IDS/src/`의 독립 C 프로그램이 정책 로딩·ZIP/CSV 입력·탐지·이벤트 기록을 담당한다. `IDS/canids/`의 Python 도구는 정책 생성과 완료된 C 실행의 외부 사후 평가에 사용한다. 데이터셋 정책은 `fit`이 만드는 출처·산출식·hash를 가진 JSON 버전 1이며 실행별 로컬 결과에 보관한다. [구현·계약·평가](docs/evidence/autohack-rule-ids.md)를 따른다. 이 문서가 실행 가능한 정책 파일을 대신하지 않는다.
+`project.md` §11.2의 SIL 정책 원본 계획은 `config/security-policy.yaml`이며 이 파일은 아직 없다. 외부 AutoHack 실행은 `IDPS/src/`의 독립 C 프로그램이 정책 로딩·ZIP/CSV 입력·탐지·이벤트 기록을 담당한다. `IDPS/canids/`의 Python 도구는 정책 생성과 완료된 C 실행의 외부 사후 평가에 사용한다. 데이터셋 정책은 `fit`이 만드는 출처·산출식·hash를 가진 JSON 버전 1이며 실행별 로컬 결과에 보관한다. [구현·계약·평가](docs/evidence/autohack-rule-ids.md)를 따른다. 이 문서가 실행 가능한 정책 파일을 대신하지 않는다.
 
 ## 3. 입력과 관측 기준
 
@@ -175,7 +175,7 @@ A1의 window 경계·집계 대상과 A8의 마지막 수신 기준은 §10의 �
 | `ids-events.jsonl` | IDS가 관측으로 생성한 이벤트 |
 | `summary.md` | 정상 오탐, 시나리오별 기대 이벤트·지연·합격 여부, 실패 원인과 한계 |
 
-configuration과 정책의 실제 적용본·hash, CAN capture와 raw log도 연결해 보관한다. 실행 결과는 `IDS/docs/results/YYYYMMDD-HHMMSS_<scenario>_<run-id>/` 등 로컬 결과 폴더에 보관하고 Git에 추가하지 않는다(`project.md` §15.2). 공유할 재현 절차와 선별된 성공·실패·한계는 `IDS/docs/evidence/`에 정리한다.
+configuration과 정책의 실제 적용본·hash, CAN capture와 raw log도 연결해 보관한다. 실행 결과는 `IDPS/docs/results/YYYYMMDD-HHMMSS_<scenario>_<run-id>/` 등 로컬 결과 폴더에 보관하고 Git에 추가하지 않는다(`project.md` §15.2). 공유할 재현 절차와 선별된 성공·실패·한계는 `IDPS/docs/evidence/`에 정리한다.
 
 ### 6.1 대시보드 연동 기준
 

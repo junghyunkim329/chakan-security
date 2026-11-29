@@ -1,9 +1,9 @@
 import pytest
 
-from IDS.canids.model import Frame
-from IDS.canids.profile import seal_policy
-from IDS.canids.engine import Detector
-from IDS.canids.evaluate import Metrics
+from IDPS.canids.model import Frame
+from IDPS.canids.profile import seal_policy
+from IDPS.canids.engine import Detector
+from IDPS.canids.evaluate import Metrics
 
 
 def policy():

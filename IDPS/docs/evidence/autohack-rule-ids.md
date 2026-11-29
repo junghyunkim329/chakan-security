@@ -10,11 +10,11 @@
 
 | 구현 | 책임 |
 | --- | --- |
-| `IDS/include/canids.h`, `IDS/src/canids.c` | C11 ABI v1. 버스·ID별 DLC, 이전 수신 시각, 1초 window와 네 규칙의 관측 결과 |
-| `IDS/canids/c_engine.py` | 검증된 JSON 정책을 C 구조체로 전달하고 반환값을 공통 이벤트 근거로 변환 |
-| `IDS/canids/source.py`, `profile.py` | ZIP/CSV 스트리밍, 형식·시간·출처 검증, 학습 Normal 기준 산출·정책 고정 |
-| `IDS/canids/evaluate.py`, `__main__.py` | frame별 평가, 원본 위치와 정책을 연결한 JSONL·manifest·요약 기록 |
-| `IDS/canids/engine.py` | C 구현 판정을 대조하기 위한 Python 기준 구현 |
+| `IDPS/include/canids.h`, `IDPS/src/canids.c` | C11 ABI v1. 버스·ID별 DLC, 이전 수신 시각, 1초 window와 네 규칙의 관측 결과 |
+| `IDPS/canids/c_engine.py` | 검증된 JSON 정책을 C 구조체로 전달하고 반환값을 공통 이벤트 근거로 변환 |
+| `IDPS/canids/source.py`, `profile.py` | ZIP/CSV 스트리밍, 형식·시간·출처 검증, 학습 Normal 기준 산출·정책 고정 |
+| `IDPS/canids/evaluate.py`, `__main__.py` | frame별 평가, 원본 위치와 정책을 연결한 JSONL·manifest·요약 기록 |
+| `IDPS/canids/engine.py` | C 구현 판정을 대조하기 위한 Python 기준 구현 |
 
 사용자가 C11 코어 + Python 분석·평가 구성을 확정했다. `evaluate`와 `detect`의 기본 backend는 C다. Python 분석·평가 도구가 파일을 읽어 C API에 frame을 전달하며, C 코어는 라벨·파일명·공격 payload 사전·송신 권한을 받지 않는다. C API의 data byte는 현재 신호로 해석하지 않는다.
 
@@ -83,6 +83,6 @@ C library는 고유한 private read-only snapshot으로 로드해 실제 실행 
 
 검증: Python/adapter/CLI 테스트 51개, native CTest 1개 통과. C ring 성장·wrap·expiry와 오류 시 상태, ABI·입력 경계, strict CSV, 정책 출처·교체, 라벨 분리, 중단·overwrite를 확인했다. ASan·UBSan·LeakSanitizer native 검사를 통과했다. LeakSanitizer의 ptrace 제약은 승인된 외부 실행으로 확인했다. 독립 검토의 Python 입력·출처 검증 2건과 C library hash 연결 1건, 자체 검토의 보고서 조기 발행 문제는 재현 테스트 RED→GREEN으로 수정했다.
 
-전체 시험 frame에서 C와 Python의 metrics가 같고 **모든 254,885개 이벤트의 rule·원본 위치·관측값·threshold·window·payload가 일치**했다. C 원본·policy·library와 결과 hash도 대조했다. 실행 결과는 로컬 `IDS/docs/results/20261124_autohack_ids_v1_verified/`의 `policy.json`, `test/`, `c-final/`, `audit.json`, `core-benchmark.json`에 있다. 이전 실험도 보존했다. 원본·산출물·분석 스크립트와 build는 Git에 포함하지 않는다.
+전체 시험 frame에서 C와 Python의 metrics가 같고 **모든 254,885개 이벤트의 rule·원본 위치·관측값·threshold·window·payload가 일치**했다. C 원본·policy·library와 결과 hash도 대조했다. 실행 결과는 로컬 `IDPS/docs/results/20261124_autohack_ids_v1_verified/`의 `policy.json`, `test/`, `c-final/`, `audit.json`, `core-benchmark.json`에 있다. 이전 실험도 보존했다. 원본·산출물·분석 스크립트와 build는 Git에 포함하지 않는다.
 
 물리 신호 범위·checksum·counter·Suspension, 진단 권한 상태, SOME/IP·LIN, native SocketCAN 수집, SQLite/DLT·대시보드 및 IDPS는 후속 범위다. C window는 active timestamp를 저장하는 growable heap ring이며 peak capacity를 유지한다. 메모리 부족은 오류로 반환하고 유실을 숨기지 않는다. hard real-time·양산 적합성은 검증하지 않았다. 지정 R155 누적 §7.3.6·7.3.7과 KISA 매뉴얼 7·17쪽은 시험·분석 근거 추적의 취지로 연결하고, R156은 업데이트 보호 범위로 구분한다.

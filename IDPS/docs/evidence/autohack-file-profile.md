@@ -6,7 +6,7 @@
 
 ## 1. 원본과 배포 판
 
-- 입력: `IDS/docs/results/20261124_autohack_acquisition/raw/Autohack2025_Dataset.zip`
+- 입력: `IDPS/docs/results/20261124_autohack_acquisition/raw/Autohack2025_Dataset.zip`
 - 크기: 309,108,946 byte. ZIP 21개 항목, 그중 CSV 12개. 모든 항목의 ZIP CRC 검증 성공.
 - SHA-256: `7b6112b98f775e2b66ca3aea229754ab1eb30b11020343a674f4c5723d570a51`
 - MD5: `78193f5f4927d7799952d35044657dc2`. 사용자가 앞서 제공한 다운로드 화면의 MD5와 일치한다. MD5 일치는 출처의 진위성을 별도로 인증했다는 뜻이 아니다.
@@ -93,12 +93,12 @@ A1의 빈도 이상, A2의 프로파일 미관측 ID, A3의 ID별 DLC 이상은 
 
 ## 6. 결과와 재현
 
-로컬 실행 식별자: `IDS/docs/results/20261124_autohack_profile/`. 실행별 결과·분석 스크립트와 원본은 Git에 포함하지 않는 프로젝트 정책을 따른다. 다음 명령은 이 실행 환경의 로컬 파일을 가리키며 새 checkout에 자동 포함된 실행 도구라는 뜻이 아니다.
+로컬 실행 식별자: `IDPS/docs/results/20261124_autohack_profile/`. 실행별 결과·분석 스크립트와 원본은 Git에 포함하지 않는 프로젝트 정책을 따른다. 다음 명령은 이 실행 환경의 로컬 파일을 가리키며 새 checkout에 자동 포함된 실행 도구라는 뜻이 아니다.
 
 ```bash
-python3 IDS/docs/results/20261124_autohack_profile/analyze.py
-python3 IDS/docs/results/20261124_autohack_profile/verify.py
-python3 IDS/docs/results/20261124_autohack_profile/audit.py
+python3 IDPS/docs/results/20261124_autohack_profile/analyze.py
+python3 IDPS/docs/results/20261124_autohack_profile/verify.py
+python3 IDPS/docs/results/20261124_autohack_profile/audit.py
 ```
 
 `manifest.json`은 원본·스크립트·결과 hash, 환경과 명령을 기록한다. `verification.json`은 모든 표현의 독립 대조와 ZIP CRC, `audit.json`은 두 분석의 집계·hash 일치를 기록한다. 원본 전체 분석은 약 60초, 독립 파일 대조는 약 30초에 완료했다. 이는 실행 환경의 처리 시간이며 공격 탐지 지연이 아니다.
