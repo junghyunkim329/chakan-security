@@ -1,5 +1,7 @@
 # IDPS
 
+2026-11-30 후속 SIL 검증: 확장 CAN 시험 21/21 통과. worker 지연·재연결·관측 큐 포화를 각각 5회 확인했고, 관측/차단 모드 각각 정상 30분 동안 632,801 frame을 처리했다. 추가 차단·판정 우회·로그 전송 누락은 0이고 CAN→SOME/IP 수신 p99는 9.481/8.170ms였다. BodyControl은 native 판단 경계의 거부·회복을 확인했다. 실차 정책·kernel socket drop·전체 원격 BodyControl/LIN actuation 검증과의 차이는 [구현·검증 근거](docs/evidence/gateway-idps.md)를 따른다.
+
 Phase 7 작업 위치. **독립 C11 파일 IDS + Gateway에 연결한 C IDPS worker + 외부 Python 분석 도구**로 구성한다. 파일 실험의 주 데이터셋은 AutoHack이며 Gateway의 live SIL 정책과 구분한다.
 
 2026-11-28: 실제 vxcan에서 관측·등록 패턴 실제 차단·worker 강제 종료 뒤 기존 처리 유지의 세 시험을 통과했다. 각 80 frame을 처리했고, 차단 모드에서 시험 패턴 10건을 거부했다. 정책·명시적 실행값·실차와의 차이·남은 검증은 [Gateway IDPS 구현 기록](docs/evidence/gateway-idps.md)을 따른다. 양산·실차 예방 성능 검증을 의미하지 않는다.

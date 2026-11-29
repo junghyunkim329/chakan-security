@@ -17,6 +17,8 @@ import sys
 import time
 import uuid
 import stat
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from collections import deque
 
 ROOT=Path(__file__).resolve().parents[3]
@@ -33,7 +35,8 @@ def run(*args):
     if proc.returncode:raise subprocess.CalledProcessError(proc.returncode,proc.args,stdout,stderr)
     return stdout
 
-def inject(iface,start,rpm,log,marker_path,run_id):
+def inject(iface,start,rpm,log,marker_path,run_id,rounds=10,interval=.02):
+    if rounds<=0 or rounds>2500 or interval<=0:raise SystemExit('Invalid bounded injection fixture')
     fd=os.open(marker_path,os.O_RDONLY|os.O_NOFOLLOW)
     with os.fdopen(fd) as source:
         info=os.fstat(source.fileno())
@@ -49,7 +52,7 @@ def inject(iface,start,rpm,log,marker_path,run_id):
     sent=[];window=deque();began=time.monotonic()
     with socket.socket(socket.AF_CAN,socket.SOCK_RAW,socket.CAN_RAW) as can:
         can.bind((iface,))
-        for counter in range(start,start+10):
+        for counter in range(start,start+rounds):
             for pdu in defs.pdus:
                 now=time.monotonic()
                 if now-began>=10 or len(sent)>=10000:raise SystemExit('Injection duration/frame limit reached')
@@ -64,7 +67,7 @@ def inject(iface,start,rpm,log,marker_path,run_id):
                 can.send(struct.pack('=IB3x8s',pdu.can_id,len(data),data))
                 window.append(time.monotonic())
                 sent.append({'monotonic_ns':time.monotonic_ns(),'can_id':pdu.can_id,'data':data.hex(),'test_rpm':rpm})
-            time.sleep(.02)  # Explicit integration stimulus, not a period qualification test.
+            time.sleep(interval)  # Explicit integration stimulus, not a period qualification test.
     Path(log).write_text(''.join(json.dumps(x)+'\n' for x in sent))
 
 def stop(proc, *, abrupt=False):
@@ -85,7 +88,7 @@ def wait_for(check,proc,what):
         time.sleep(.02)
     raise RuntimeError(f'{what} did not become ready; inspect local logs')
 
-def main(timeout_us):
+def main(timeout_us,extended=False,normal_duration_s=0):
     if os.geteuid()!=0:raise SystemExit('Run this CAN integration test as root.')
     user=pwd.getpwuid(ROOT.stat().st_uid)
     if user.pw_uid==0:raise SystemExit('A non-root workspace owner is required.')
@@ -100,6 +103,22 @@ def main(timeout_us):
     cif,vif,gif,aif=['ig'+suffix,'iv'+suffix,'eg'+suffix,'ea'+suffix]
     out=ROOT/'IDPS/docs/results'/f'{time.strftime("%Y%m%d-%H%M%S")}_idps_can_{suffix}'
     out.mkdir(parents=True)
+    source_paths=['ECU/tests/integration/idps_can.py','ECU/tests/integration/idps_validation.py',
+        'ECU/tests/unit/test_idps_adapter.cpp','ECU/src/gateway/gateway_main.cpp',
+        'ECU/src/gateway/vehicle_state_cache.cpp','ECU/src/gateway/vehicle_state_cache.hpp',
+        'ECU/src/gateway/idps_adapter.cpp','ECU/src/gateway/idps_environment.cpp',
+        'IDPS/src/idps_main.c','IDPS/src/idps_client.c','IDPS/src/idps_wire.c',
+        'config/signals/can.yaml','config/diagnostics/uds.yaml']
+    binaries=['build/vehicle_gateway','IDPS/build/canidpsd','build/ecu_engine','build/ecu_brake',
+        'build/ecu_steering','build/vehicle_state_consumer','build/test_idps_adapter']
+    (out/'run-manifest.json').write_text(json.dumps({'schema_version':1,'run_id':suffix,
+        'started':datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),'command':sys.argv,
+        'commit':run('runuser','-u',user.pw_name,'--','git','-C',ROOT,'rev-parse','HEAD').strip(),
+        'kernel':os.uname().release,'machine':os.uname().machine,'cpu_count':os.cpu_count(),
+        'definition_sha256':identity,'timeout_us_test_input':timeout_us,'extended':extended,
+        'normal_duration_s_per_mode':normal_duration_s,'kernel_socket_drop_measurement':False,
+        'source_sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in source_paths if (ROOT/p).is_file()},
+        'binary_sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in binaries if (ROOT/p).is_file()}},indent=2))
     runtime=Path('/run/vehicle-sil')/f'idps-{suffix}'
     runtime.mkdir(parents=True,mode=0o700)
     os.chown(runtime,user.pw_uid,user.pw_gid)
@@ -187,11 +206,24 @@ def main(timeout_us):
                 if case=='enforce':ok=ok and manifest['applied_drops']==10
             verdicts.append({'case':case,'passed':bool(ok),'gateway_report':report})
             print(f'[CAN IDPS] {case}: {"PASS" if ok else "FAIL"}, frames={report["frames_read"]}, rpm={stats["last_rpm"]}, blocked={stats["blocked_frames"]}',flush=True)
+        if extended and all(v['passed'] for v in verdicts):
+            import importlib.util
+            from types import SimpleNamespace
+            spec=importlib.util.spec_from_file_location('idps_validation',ROOT/'ECU/tests/integration/idps_validation.py')
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            ctx=SimpleNamespace(root=ROOT,out=out,runtime=runtime,gw=gw,veh=veh,ap=ap,cif=cif,vif=vif,
+                marker=marker,tx_marker=tx_marker,run_id=suffix,identity=identity,user=user,launch=launch,
+                run=run,stop=stop,wait=wait_for,timeout_us=timeout_us,inject_script=Path(__file__))
+            verdicts.extend(module.verify(ctx,normal_duration_s))
         success=all(v['passed'] for v in verdicts)
         (out/'verdict.json').write_text(json.dumps({'passed':success,'cases':verdicts,'fixture':'synthetic registered valid-range pattern',
             'timeout_us_test_input':timeout_us,'physical_can_tested':False,'kernel_rx_drops':None},indent=2))
         print(f'Results: {out}',flush=True)
         return 0 if success else 1
+    except BaseException as exc:
+        (out/'failure.json').write_text(json.dumps({'status':'failed_or_interrupted','error':repr(exc)}))
+        print(f'Results: {out}',flush=True)
+        raise
     finally:
         for p in reversed(procs):stop(p)
         for h in handles:h.close()
@@ -207,10 +239,14 @@ if __name__=='__main__':
     def terminate(signum,_frame):raise KeyboardInterrupt(f'termination signal {signum}')
     signal.signal(signal.SIGTERM,terminate)
     if len(sys.argv)>1 and sys.argv[1]=='--inject':
-        if len(sys.argv)!=8:raise SystemExit('--inject requires iface, counter, rpm, output, marker, run-id')
-        inject(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]),sys.argv[5],sys.argv[6],sys.argv[7]);raise SystemExit(0)
+        if len(sys.argv) not in (8,10):raise SystemExit('--inject requires iface, counter, rpm, output, marker, run-id [rounds interval]')
+        extra=(int(sys.argv[8]),float(sys.argv[9])) if len(sys.argv)==10 else ()
+        inject(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]),sys.argv[5],sys.argv[6],sys.argv[7],*extra);raise SystemExit(0)
     parser=argparse.ArgumentParser()
     parser.add_argument('--decision-timeout-us',type=int,required=True,help='Explicit test input; not an OEM/deployment default')
+    parser.add_argument('--extended',action='store_true',help='Run fault, BodyControl core and normal-flow validation')
+    parser.add_argument('--normal-duration-s',type=int,default=0,help='Explicit duration PER observe/enforce normal run; 1800 required for qualification')
     args=parser.parse_args()
     if args.decision_timeout_us<=0:parser.error('timeout must be positive')
-    raise SystemExit(main(args.decision_timeout_us))
+    if args.normal_duration_s<0 or (args.normal_duration_s and not args.extended):parser.error('normal duration requires --extended')
+    raise SystemExit(main(args.decision_timeout_us,args.extended,args.normal_duration_s))

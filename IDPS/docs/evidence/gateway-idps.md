@@ -1,6 +1,6 @@
 # Gateway IDPS 구현과 실차 차이
 
-기준일: 2026-11-28 (Asia/Seoul). 상태: native 코드·빌드·로컬 회귀 검증과 실제 vxcan의 관측·등록 패턴 실제 거부·worker crash 이후 기존 처리 유지 시험을 확인했다. 이 세 시험 통과와 전체 IDPS/실차 검증 완료를 구분한다.
+기준일: 2026-11-30 (Asia/Seoul). 상태: 실제 vxcan 기본/장애 반복·native BodyControl 판단·관측/차단 각 30분 정상 흐름의 21개 case를 통과했다. 본문 말미에 근거와 측정 한계를 기록하며, 이를 전체 IDPS/실차 검증 완료와 구분한다.
 
 ## 구현 구조
 
@@ -100,3 +100,57 @@ observe/enforce의 worker manifest는 `complete`이고 누락·프로토콜 오�
 이 결과가 확인된 후 사용자의 조건부 요청에 따라 폴더를 `IDS/`에서 `IDPS/`로 옮겼다. root CMake·Python import/module·시험 도구·문서·Git 제외 설정도 갱신했다. 과거 로컬 결과 245개(4,809,363,010 byte)는 같은 inode·크기·수정 시각으로 보존됐고, 실행 기록 안의 당시 경로는 수정하지 않았다. CAN 실행은 이름 변경 전 경로에서 수행한 증거이며, 새 경로의 `canidpsd` 재빌드 SHA-256은 시험 manifest의 `799685318c447da10345dfde521172521ee382b36aef3733a70bd2610b237c6d`와 일치한다.
 
 아직 별도 검증할 항목은 worker 정지/응답 지연과 늦은 응답, 포화·정책 불일치·재연결, 정상 30분·공격 5회, BodyControl·LIN 영향, 부하·전체 CAN→SOME/IP 지연이다. 이번 유효 범위 RPM 시험 패턴의 성공을 AutoHack 공격 전체 차단이나 실제 차량 보안 성능으로 일반화하지 않는다.
+
+## 2026-11-30 후속 검증 결과
+
+사용자가 현재 SIL의 관측/시험용 등록 패턴 정책으로 검증하고 한계를 명시하도록 결정했다. 기존 Gateway ignition 판단을 조건 변경 없이 cache 공용 함수로 옮겨 실제 요청 경로와 검증이 같은 함수를 호출하게 했다. 실제 C worker·adapter·cache·BodyControl 판단을 연결한 일반 권한 시험에서 정상 허용 → 등록 패턴 거부·마지막 정상값/freshness 유지 → stale 창문 거부 → 정상 프레임 복귀 후 재허용을 확인했다. 이것은 native 판단 경계의 시험이며 원격 principal/IPsec/SOME/IP 요청·LIN actuator 전체 경로의 추가 증거를 의미하지 않는다.
+
+일반 권한의 실제 UNIX socket 시험에서 지연 후 late DROP·재연결, 다른 순번/정책 hash 거부, 관측 queue 포화 시 누락 집계를 검증했다. 이전 sandbox 제한으로 skip했던 process 시험도 sandbox 밖의 동일 non-root 계정으로 실행했다. 새로운 코드에는 새 head에 대한 검토가 필요하며 과거 67fd859 검토를 그대로 적용하지 않는다.
+
+확장 root 실행 명령(관측/차단 각각 30분이므로 전체 약 65분):
+
+```bash
+cd /home/shsh/chakan-security
+bash ECU/scripts/run/idps-can-test.sh --decision-timeout-us 20000 --extended --normal-duration-s 1800
+```
+
+기존 세 case 뒤 실제 Gateway/vxcan에서 worker 정지·late response, worker 재시작/재연결, observer queue 포화를 각각 결정적 입력으로 5회 실행한다. short case가 실패하면 긴 정상 시험을 시작하지 않는다. 별도 native BodyControl case도 기록한다. 정상 구간은 공격 주입 loop 대신 production ECU 세 개와 AP consumer를 사용한다. 기존 SOME/IP evaluator의 전체 경로 p99 ≤50ms·validity/freshness·순번·counter 손실 기준과 추가 거부/우회/로그 누락 0을 함께 확인한다. 1800초 요청값만으로 장시간 합격을 표시하지 않고 실제 경과 시간과 성공 조건을 함께 검사한다. 결과를 받기 전에는 이 확장 CAN/장시간 시험을 완료로 표시하지 않는다.
+
+`run-manifest.json`은 실행 명령·commit·실제 source/binary hash·정의 identity·kernel·CPU 수를 기록한다. 실행별 `metrics.json`은 native process의 1초 간격 CPU tick·RSS/VmHWM 표본이다. 표본 간 peak를 완전히 포착한다고 주장하지 않는다. CAN kernel socket drop은 현재 직접 계측하지 않으며 null로 남긴다. 기존 counter/event 순번 기반 손실 지표와 이를 혼동하지 않는다. 실차 bitrate/arbitration·전기적 장애와 OEM 정상 범위 전체는 이 시험의 범위 밖이다.
+
+로컬 실행 `20261130-021417_idps_can_cb37cfbb`의 **21/21 case가 통과**했다. 기록된 모든 source/binary hash를 현재 파일과 대조했다. 정상 관측 총 1,265,602개의 순번·검증 상태·처리 결과를 스트리밍으로 독립 검산했고, 차단 모드의 632,801개 적용 ACK도 순번·CAN ID·원본 payload·source 시각으로 전수 대조했다. 모든 정상 보안 이벤트 파일은 비어 있었다.
+
+| 시험 | 반복/관측량 | 확인 결과 |
+| --- | --- | --- |
+| 기존 관측·패턴 차단·worker 종료 | 각 1회 | 모두 통과 |
+| worker SIGSTOP/late response | 5회 × 80 frame | 후속 40개 우회, 추가 차단 0, 기존 counter 손실/거부 0 |
+| worker 재시작/reconnect | 5회 × 160 frame | 장애 중 40개 우회, 회복 후 실제 거부 10건, ACK 오류·미확인 0 |
+| observer 포화·회복 | 5회 × 4,080 frame | Gateway 모두 처리, 관측 누락 3,166건 명시, 914개 기록, 마지막 순번 4,080까지 회복 |
+| BodyControl native 경계 | 37 checks | 마지막 정상값·freshness 유지, stale 거부와 정상 복귀 후 재허용 |
+
+재시작 worker의 `sequence_gaps=80`은 새 worker가 보지 못한 이전 prefix를 뜻한다. 이전 worker의 정상 40개와 장애 구간 40개를 합친 prefix이며 CAN frame 80개가 유실됐다는 뜻이 아니다. observer 포화의 관측 누락도 Gateway CAN 수신 유실과 구분한다.
+
+| 정상 구간 | 관측 모드 | 차단 모드 |
+| --- | --- | --- |
+| consumer 실제 실행 | 1,800.585s | 1,800.462s |
+| Gateway 수신 | 632,801 | 632,801 |
+| 추가 거부/우회/로그 누락 | 모두 0 | 모두 0 |
+| 기존 CAN 거부/counter 손실 | 모두 0 | 모두 0 |
+| 측정 event | 89,851 | 89,852 |
+| event 순번 누락·malformed·invalid·not-fresh | 모두 0 | 모두 0 |
+| CAN→SOME/IP 수신 p99 | 9.481ms | 8.170ms |
+| 같은 지연의 관측 최댓값 | 23.491ms | 20.817ms |
+| 정상 query 관측 최댓값 | 응답 대기 없음 | 6.280ms |
+
+두 모드 모두 기존 p99 50ms 기준을 충족했다. 서로 다른 시간대에 한 번씩 실행했으므로 차단 모드가 더 빠르다는 성능 우위로 해석하지 않는다. native worker manifest는 두 모드 모두 complete, 후보·실제 추가 거부·프로토콜 오류·순번 누락·미확인 0이다. worker 지연 fixture에서 query 실측 최댓값은 20.096~20.564ms였다. 20ms 설정과 일반 Linux poll/scheduling의 실제 관측을 구분하며 정확한 20ms hard deadline을 보장했다고 표현하지 않는다.
+
+| 1초 간격 표본 자원 | 관측 | 차단 |
+| --- | --- | --- |
+| Gateway 평균 CPU(한 코어=100%) | 3.245% | 5.357% |
+| C worker 평균 CPU(한 코어=100%) | 0.981% | 3.343% |
+| Gateway 최대 관측 VmHWM | 8,888 KiB | 8,908 KiB |
+| C worker 최대 관측 VmHWM | 6,820 KiB | 6,816 KiB |
+
+모드별 1,794개 표본, 약 1,799초 구간에서 native PID의 CPU tick 차이와 RSS/VmHWM을 독립 집계했다. 이 값은 전체 실행의 정확한 CPU 합계나 종료 직전까지 포함한 절대 peak가 아니다. 원본 `metrics.json`, `resource-audit.json`, `independent-audit.json`은 로컬 결과에만 둔다. 최신 일반 권한 회귀는 pytest 97개(미실행 0), ECU CTest 18/18·IDPS CTest 2/2다. BodyControl의 전체 원격 서비스/LIN 경로와 kernel socket drop·물리 CAN·OEM 배포 적합성은 여전히 이 결과의 완료 주장 범위 밖이다.
+
+기록된 실행 환경은 x86_64·Linux 7.0.0-43-generic·논리 CPU 4개다. 동일 VM의 로컬 파일 기록과 지정한 입력 부하에서 얻은 결과이며 다른 target의 자원·지연 요구를 대신하지 않는다.

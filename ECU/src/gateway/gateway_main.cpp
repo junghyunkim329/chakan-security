@@ -200,9 +200,7 @@ bool ignition_ok(Gateway &gw)
 {
 	std::lock_guard<std::mutex> lk(gw.mtx);
 	const std::int64_t t = now_ns();
-	const PduHealth &h = gw.cache.health(SIL_PDU_PT_ENGINESTATUS);
-	return gw.cache.freshness(SIL_PDU_PT_ENGINESTATUS, t) == Freshness::Fresh && !gw.cache.pdu_degraded(SIL_PDU_PT_ENGINESTATUS, t) &&
-	       h.last.flags.valid && h.last.raw[SIL_PT_ENGINESTATUS_IGNITION_ON] == 1;
+	return gw.cache.ignition_ok(t);
 }
 
 void security_event(const std::string &what)

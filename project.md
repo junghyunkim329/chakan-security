@@ -1,6 +1,6 @@
 # Adaptive Vehicle Cybersecurity SIL
 
-문서 기준일: 2026-11-28
+문서 기준일: 2026-11-30
 
 설계 기준: AUTOSAR Adaptive Platform R25-11 참고
 
@@ -664,6 +664,14 @@ IDS는 향후 IDPS로 발전할 가능성을 열어두고 제작하며, 대시�
 2026-11-28 첫 가상 CAN 통합 시험 `IDPS/docs/results/20261128-141236_idps_can_44298d42/`: 관측 80 frame·추가 거부 0건, 차단 80 frame·등록 패턴 10건 실제 거부를 확인했다. 장애 시험은 worker 종료 래퍼를 기다리는 동안 약 2.1초가 지나 2초짜리 Gateway가 종료된 뒤 나머지 40 frame이 전송돼 실패했다. 장애 우회 성공의 증거로 사용하지 않는다. 이 시험은 종료 대기를 늘리는 대신 해당 시험 소유 worker process group의 `SIGKILL`로 갑작스러운 장애를 주입하고, Gateway 생존 중 후속 CAN 입력이 처리되는지 재검증한다. 정리 작업에는 기존의 정상 종료를 유지한다. 이는 시험 주입 방법 수정이며 운영용 timeout·복구 정책 변경이 아니다.
 
 2026-11-28 재실행 `20261128-142152_idps_can_3c43b9c6`에서 세 시험을 모두 통과했다. 관측 80 frame·추가 거부 0건, 차단 80 frame·등록 패턴 실제 거부 10건, worker SIGKILL 뒤 후속 40 frame의 추가 판정 우회·기존 검증 처리와 RPM 7000 반영을 확인했다. Gateway 처리 결과와 worker의 원본·후보·실제 적용 기록을 대조했다. 이는 등록된 SIL 시험 패턴과 process crash 경로의 검증이며 지연·포화·재연결·BodyControl·장시간/실차 검증 완료를 뜻하지 않는다. 사용자의 조건부 이름 변경 요청이 충족됐으므로 작업 디렉터리를 `IDS/`에서 `IDPS/`로 옮기고 빌드·Python module·시험·문서·Git 제외 경로를 갱신한다. 원본 데이터와 과거 실행 기록의 내용은 보존하며, 과거 기록 내부의 `IDS/` 경로는 변경 당시 경로로 남긴다. 수치·판정·권한은 이름 변경으로 바꾸지 않는다.
+
+2026-11-30 후속 검증 결정: 사용자는 현재 SIL의 관측·시험용 등록 패턴 정책으로 남은 장애·BodyControl·정상 30분 시험을 수행하고 한계를 명시하기로 확정했다. RPM=7000 시험 패턴에서 얻은 결과를 OEM 운영 정책의 오탐률로 주장하지 않는다. 기존 Gateway의 ignition/freshness 판단을 cache의 공용 함수로 옮겨 실제 요청 경로와 시험이 동일한 판정을 호출하게 하되 조건·권한·임계값은 바꾸지 않는다. worker 지연·포화·재연결, BodyControl 거부/회복, 생산 ECU→SOME/IP 정상 장시간 시험은 실행 결과로 따로 판정한다. 이 문단은 검증 완료 주장이 아니다.
+
+2026-11-30 후속 검증 결과: 로컬 실행 `IDPS/docs/results/20261130-021417_idps_can_cb37cfbb/`에서 총 21/21 case를 통과했다. 실제 Gateway/vxcan의 worker 지연·재연결·observer 포화를 각각 결정적 입력으로 5회 확인했다. 지연 시 후속 40 frame을 기존 검증으로 처리하고, 재연결 뒤 시험 패턴 10건을 다시 거부했다. 포화 시 Gateway는 4,080 frame을 처리하면서 관측 전송 누락 3,166건을 명시적으로 기록했고, 마지막 순번까지 관측 복구를 확인했다. 누락된 관측을 성공 기록으로 세지 않는다.
+
+관측/차단 모드의 production ECU→Gateway→SOME/IP consumer 정상 시험을 각각 실제 1,800초 이상 수행했다. 각 Gateway 수신 632,801 frame에서 추가 거부·우회·로그 누락·기존 counter 손실/입력 거부는 0이며, 전체 경로 수신 p99는 관측 9.481ms·차단 8.170ms로 기존 50ms 기준을 충족했다. 각 정상 관측의 순번·상태와 차단 모드의 실제 적용 ACK를 전수 대조했다. 이는 해당 SIL 시나리오·시험 패턴에서의 결과이며 OEM 정책의 정상 오탐률이 아니다. CPU·RSS 표본과 근거·범위는 `IDPS/docs/evidence/gateway-idps.md`에 기록한다.
+
+BodyControl은 실제 C worker·adapter·cache·요청 판단에서 추가 차단이 freshness를 갱신하지 않음, stale 시 창문 요청 거부, 정상 frame 복귀 후 재허용을 37개 검사로 확인했다. 원격 principal/IPsec·SOME/IP 요청부터 LIN actuator까지의 통합 영향은 이번 native 경계 시험으로 완료했다고 주장하지 않는다. kernel socket drop은 직접 계측하지 않아 미측정으로 남긴다. 일반 Linux의 지연 시험에서 20ms 요청 timeout의 실측 최대가 약 20.56ms였으며 hard real-time/WCET 보장이 아니다. 실행 source/binary hash는 검증 시점 파일과 일치했다.
 
 ### 10.2 CAN 데이터셋 실험 방향 (2026-11-24 사용자 지정)
 
