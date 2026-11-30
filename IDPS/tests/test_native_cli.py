@@ -67,6 +67,7 @@ def test_native_zip_without_python_logs_literal_findings(native_binary, native_p
     assert [(e['observed'], e['threshold']) for e in events[1:]] == [(50000, 100000), (10000, 100000)]
     m = json.loads((out/'manifest.json').read_text())
     assert m['status'] == 'complete' and m['source']['rows'] == 4
+    assert m['interrupted'] is False
     assert m['source']['member_sha256'] == hashlib.sha256((HEADER+ROWS).encode()).hexdigest()
     assert m['backend']['backend'] == 'c11_standalone'
     assert m['backend']['executable_sha256'] == hashlib.sha256(native_binary.read_bytes()).hexdigest()
@@ -206,6 +207,44 @@ def test_native_sigterm_is_interrupted(native_binary,native_policy,tmp_path):
         _,err=p.communicate(timeout=10)
         assert p.returncode==130,err
         assert json.loads((out/'manifest.json').read_text())['status']=='interrupted'
+        assert json.loads((out/'manifest.json').read_text())['interrupted'] is True
         assert not (out/'runtime.json').exists()
     finally:
         if p.poll() is None: p.kill(); p.communicate()
+
+
+@pytest.mark.parametrize('interrupt_after_failure', [False, True])
+def test_recording_failure_survives_cleanup_signal(native_binary, native_policy, tmp_path, interrupt_after_failure):
+    library = tmp_path/'fail-write.so'
+    subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
+        str(ROOT/'IDPS/tests/support/fail_event_write.c'), '-ldl', '-o', str(library)], check=True)
+    source = tmp_path/'source.csv'
+    # Enough real findings to fill the event buffer and fail within rt_log_event.
+    source.write_text(HEADER + 'C-CAN,1,777,2,01 02,DoS\n'*100)
+    out = tmp_path/'failed'
+    env = {**os.environ, 'LD_PRELOAD': str(library)}
+    if interrupt_after_failure: env['IDS_TEST_INTERRUPT_AFTER_FAILURE'] = '1'
+    result = subprocess.run([str(native_binary), '--input', str(source), '--policy', str(native_policy),
+        '--output-dir', str(out)], capture_output=True, text=True, timeout=5, env=env)
+    manifest = json.loads((out/'manifest.json').read_text())
+    assert result.returncode == 2
+    assert manifest['status'] == 'failed'
+    assert manifest['error'] == 'event recording failed'
+    assert manifest['interrupted'] is interrupt_after_failure
+    assert not (out/'runtime.json').exists() and not (out/'summary.md').exists()
+
+
+@pytest.mark.parametrize('source_exists', [False, True])
+def test_initial_manifest_failure_preserves_earlier_initialization_error(native_binary, native_policy, tmp_path, source_exists):
+    library = tmp_path/'fail-manifest.so'
+    subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
+        str(ROOT/'IDPS/tests/support/fail_initial_manifest.c'), '-o', str(library)], check=True)
+    source = tmp_path/'source.csv'
+    if source_exists: source.write_text(HEADER+ROWS)
+    out = tmp_path/'failed'
+    result = subprocess.run([str(native_binary), '--input', str(source), '--policy', str(native_policy),
+        '--output-dir', str(out)], capture_output=True, text=True, timeout=5,
+        env={**os.environ, 'LD_PRELOAD': str(library)})
+    manifest = json.loads((out/'manifest.json').read_text())
+    assert result.returncode == 2 and manifest['status'] == 'failed'
+    assert manifest['error'] == ('initial manifest write failed' if source_exists else 'initialization failed')

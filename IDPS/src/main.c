@@ -89,7 +89,7 @@ int main(int argc,char **argv) {
     int failed=!detector || !source || !log;
     uint64_t frames=0,events=0,alerted=0;
     const char *reason=failed ? "initialization failed":NULL;
-    if (rt_write_json(manifest_path,manifest)<0) { failed=1; reason="initial manifest write failed"; }
+    if (rt_write_json(manifest_path,manifest)<0) { if (!failed) reason="initial manifest write failed"; failed=1; }
     while (!failed && !rt_interrupted) {
         uint64_t received=rt_clock_ns(),line; canids_frame frame;
         int got=rt_input_next(source,&frame,&line);
@@ -104,16 +104,16 @@ int main(int argc,char **argv) {
             ++events;
         }
     }
-    if (log && rt_log_flush(log)<0) { failed=1; reason="event flush failed"; }
+    if (log && rt_log_flush(log)<0) { if (!failed) reason="event flush failed"; failed=1; }
     if (!failed && !rt_interrupted && rt_input_finish(source)<0) { failed=1; reason="source integrity/EOF failure"; }
     char current[65];
     int unchanged=rt_hash_file(policy_path,current)==0 && !strcmp(current,policy.file_hash);
     add_bool(manifest,"policy_unchanged",unchanged);
-    if (!unchanged) { failed=1; reason="policy changed during execution"; }
+    if (!unchanged) { if (!failed) reason="policy changed during execution"; failed=1; }
     json_object_object_add(manifest,"source",rt_input_metadata(source));
     rt_jint(manifest,"frames",frames); rt_jint(manifest,"events",events);
     int result=failed ? 2 : rt_interrupted ? 130 : 0;
-    if (rt_interrupted) { result=130; reason="interrupted"; }
+    if (rt_interrupted && !failed) reason="interrupted";
     if (!result) {
         json_object *runtime=json_object_new_object(),*stats=json_object_new_object();
         canids_stats cs; canids_get_stats(detector,&cs);
@@ -149,6 +149,8 @@ int main(int argc,char **argv) {
             json_object_object_add(manifest,"outputs_sha256",outputs);
         }
     }
+    if (rt_interrupted && !result) { result=130; reason="interrupted"; }
+    add_bool(manifest,"interrupted",rt_interrupted!=0);
     if (result) { unlink(runtime_path); unlink(summary_path); rt_jstr(manifest,"error",reason); }
     rt_jstr(manifest,"status",result==130 ? "interrupted":result ? "failed":"complete");
     rt_wall_time(wall); rt_jstr(manifest,"completed_at",wall);
