@@ -98,6 +98,22 @@ CREATE TABLE IF NOT EXISTS id_stats (
     last_ingested_wall TEXT NOT NULL,
     PRIMARY KEY (run_id, can_id)
 );
+-- Post-hoc results, shown apart from live detection (IDPS/IDS_제작_기준.md §6.1, §7.2).
+-- SIL integration test: verdict.json of ECU/tests/integration/idps_can.py plus label counts per case.
+CREATE TABLE IF NOT EXISTS sil_tests (
+    path TEXT PRIMARY KEY,
+    mtime_ns INTEGER NOT NULL,
+    verdict TEXT NOT NULL,
+    run_manifest TEXT,
+    labels TEXT NOT NULL
+);
+-- AutoHack file IDS: report.json of `python3 -m IDPS.canids evaluate` (the project's frame-level evaluator).
+CREATE TABLE IF NOT EXISTS eval_reports (
+    path TEXT PRIMARY KEY,
+    mtime_ns INTEGER NOT NULL,
+    manifest TEXT NOT NULL,
+    report TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ingest_errors (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     path TEXT NOT NULL,

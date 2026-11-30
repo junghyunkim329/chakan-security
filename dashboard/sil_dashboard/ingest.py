@@ -58,6 +58,7 @@ class Ingestor:
         self.con = open_writer(db)
         self.roots = [r.resolve() for r in roots]
         self.batch_lines = batch_lines
+        self._next_post_hoc = 0.0
 
     # -- discovery -----------------------------------------------------------------
     def discover(self) -> list[Path]:
@@ -104,6 +105,9 @@ class Ingestor:
                 except OSError as exc:
                     # A run folder removed or made unreadable must not stop the other runs.
                     self._error_once(path, -1, f"cannot read file: {type(exc).__name__}")
+        if time.monotonic() >= self._next_post_hoc:  # results written once per test; no need to rescan every pass
+            self._next_post_hoc = time.monotonic() + 2.0
+            self._post_hoc()
         with self.con:
             self.con.execute("INSERT OR REPLACE INTO meta VALUES ('ingest_heartbeat_wall', ?)", (now_wall(),))
             self.con.execute("INSERT OR REPLACE INTO meta VALUES ('ingest_heartbeat_unix', ?)", (f"{time.time():.3f}",))
@@ -130,6 +134,100 @@ class Ingestor:
             "UPDATE runs SET manifest=?, manifest_mtime_ns=?, experiment_id=COALESCE(experiment_id, ?) WHERE id=?",
             (text, mtime, exp, rid),
         )
+
+    # -- post-hoc results (copied as written; the dashboard never computes TP/FP itself) --
+    def _files(self, name: str) -> list[Path]:
+        found = set()
+        for root in self.roots:
+            if root.is_dir():
+                found.update(p for p in root.rglob(name) if p.is_file() and not p.is_symlink())
+        return sorted(found)
+
+    def _changed(self, table: str, path: Path) -> int | None:
+        mtime = path.stat().st_mtime_ns
+        row = self.con.execute(f"SELECT mtime_ns FROM {table} WHERE path=?", (str(path),)).fetchone()
+        return None if row and row[0] == mtime else mtime
+
+    def _post_hoc(self) -> None:
+        # Each run of ECU/tests/integration/idps_can.py writes run-manifest.json when it starts and,
+        # at the end, either verdict.json (all cases) or failure.json (stopped part way). Case folders
+        # of the extended run hold their own small verdict.json; those belong to the run, not to a new one.
+        for rm in self._files("run-manifest.json"):
+            run_dir = rm.parent
+            path = run_dir / "verdict.json"
+            failed = not path.is_file()
+            if failed:
+                path = run_dir / "failure.json"
+                if not path.is_file():
+                    continue  # still running
+            try:
+                mtime = self._changed("sil_tests", path)
+                if mtime is None:
+                    continue
+                verdict = json.loads(path.read_text())
+                if not isinstance(verdict, dict):
+                    raise ValueError("JSON root is not an object")
+                if failed:
+                    # Cases finished before the stop are still worth showing next to the failure.
+                    cases = []
+                    for cv in sorted(run_dir.glob("*/verdict.json")):
+                        c = json.loads(cv.read_text())
+                        if isinstance(c, dict) and isinstance(c.get("case"), str):
+                            cases.append(c)
+                    verdict = {"passed": False, "failure": {k: str(verdict.get(k)) for k in ("status", "error")},
+                               "cases": cases}
+                elif not isinstance(verdict.get("cases"), list):
+                    continue  # not this runner's format
+                try:
+                    run_manifest = json.loads(rm.read_text())
+                except (OSError, ValueError):
+                    run_manifest = None
+                if not isinstance(run_manifest, dict):
+                    run_manifest = None
+                labels: dict[str, dict[str, dict[str, int]]] = {}
+                for case_dir in sorted(p for p in run_dir.iterdir() if p.is_dir() and not p.is_symlink()):
+                    for lf in sorted(case_dir.glob("*-labels.jsonl")):
+                        if not lf.is_file() or lf.is_symlink():
+                            continue
+                        phase = lf.name[: -len("-labels.jsonl")]
+                        counts = labels.setdefault(case_dir.name, {}).setdefault(phase, {})
+                        for raw in lf.read_text().splitlines():
+                            if raw.strip():
+                                v = json.loads(raw)
+                                key = f"{int(v['can_id'])}:{int(v['test_rpm'])}"
+                                counts[key] = counts.get(key, 0) + 1
+                with self.con:
+                    self.con.execute("INSERT OR REPLACE INTO sil_tests VALUES (?,?,?,?,?)", (
+                        str(path), mtime, json.dumps(verdict),
+                        json.dumps(run_manifest) if run_manifest else None, json.dumps(labels)))
+                    # A verdict.json replaces the failure.json of the same run if both ever exist.
+                    self.con.execute("DELETE FROM sil_tests WHERE path=?", (str(run_dir / ("verdict.json" if failed else "failure.json")),))
+                    self._clear_errors(path)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                self._error_once(path, -1, f"cannot read SIL verdict: {type(exc).__name__}: {exc}"[:300])
+        for path in self._files("report.json"):
+            try:
+                mtime = self._changed("eval_reports", path)
+                if mtime is None:
+                    continue
+                mpath = path.with_name("manifest.json")
+                if not mpath.is_file():
+                    continue
+                manifest = json.loads(mpath.read_text())
+                # Only finished runs of the project's evaluator; anything else named report.json is ignored.
+                if not (isinstance(manifest, dict) and manifest.get("mode") == "external_evaluate"
+                        and manifest.get("status") == "complete"):
+                    continue
+                report = json.loads(path.read_text())
+                if not isinstance(report, dict) or "binary" not in report.get("metrics", {}):
+                    raise ValueError("report.json without metrics.binary")
+                report.pop("native_runtime", None)  # large and not shown
+                with self.con:
+                    self.con.execute("INSERT OR REPLACE INTO eval_reports VALUES (?,?,?,?)",
+                                     (str(path), mtime, json.dumps(manifest), json.dumps(report)))
+                    self._clear_errors(path)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                self._error_once(path, -1, f"cannot read evaluation report: {type(exc).__name__}: {exc}"[:300])
 
     def _follow(self, rid: int, path: Path, kind: str) -> int:
         st = path.stat()
@@ -205,6 +303,10 @@ class Ingestor:
             " last_ingested_wall=excluded.last_ingested_wall",
             [(rid, cid, *v) for cid, v in ids.items()],
         )
+
+    def _clear_errors(self, path: Path) -> None:
+        """A whole-file result read cleanly now: drop errors from earlier half-written reads."""
+        self.con.execute("DELETE FROM ingest_errors WHERE path=? AND offset=-1", (str(path),))
 
     def _error_once(self, path: Path, offset: int, reason: str) -> None:
         exists = self.con.execute(

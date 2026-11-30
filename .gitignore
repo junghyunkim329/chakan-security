@@ -27,3 +27,7 @@ __pycache__/
 *.docx
 *.pdf
 docs/notion/meeting-*.md
+
+# personal presentation drafts and screenshots not referenced by any shared doc
+docs/notion/final-presentation-*.md
+docs/notion/img/

@@ -216,3 +216,157 @@ def test_ingest_error_count_follows_selected_run(tmp_path, run_dir):
     assert client.get("/api/status").json()["ingest_errors"] == 1
     assert client.get(f"/api/status?run={runs['20261130-000000_idps_can_test']}").json()["ingest_errors"] == 1
     assert client.get(f"/api/status?run={runs['20261130-000001_idps_can_other']}").json()["ingest_errors"] == 0
+
+
+def test_event_type_filter(tmp_path, run_dir):
+    client = TestClient(create_app(populate(tmp_path, run_dir)))
+    assert {r["kind"] for r in client.get("/api/events?latest=1&type=ids").json()} == {"security"}
+    ips = client.get("/api/events?latest=1&type=ips").json()
+    assert [(r["kind"], r["action"]) for r in ips] == [("application", "idps_drop")]
+    byp = client.get("/api/events?latest=1&type=bypass").json()
+    assert len(byp) == 1 and byp[0]["bypassed"] is True
+    assert client.get("/api/events?type=drop table").status_code == 422
+
+
+def test_record_detail_links_the_same_frame(tmp_path, run_dir):
+    client = TestClient(create_app(populate(tmp_path, run_dir)))
+    cand = [r for r in client.get("/api/events?latest=1&type=ids").json() if r["sequence"] == 3][0]
+    d = client.get(f"/api/records/{cand['id']}").json()
+    assert d["record"]["rule_id"] == "TEST_ONLY_RPM_7000" and d["record"]["worker_delay_ns"] == 1000
+    assert [(c["kind"], c["action"]) for c in d["chain"]] == [
+        ("observation", "pending"), ("security", "drop_candidate"), ("application", "idps_drop")]
+    # seq 4 was bypassed: the re-report from the later session belongs to the same frame
+    cand4 = [r for r in client.get("/api/events?latest=1&type=ids").json() if r["sequence"] == 4][0]
+    chain4 = client.get(f"/api/records/{cand4['id']}").json()["chain"]
+    assert any(c["bypassed"] and c["session"] == 2 for c in chain4)
+    # and from the bypass re-report (session 2) back to the IDS event of session 1
+    byp = client.get("/api/events?latest=1&type=bypass").json()[0]
+    back = client.get(f"/api/records/{byp['id']}").json()["chain"]
+    assert ("security", 1) in [(c["kind"], c["session"]) for c in back]
+    assert client.get("/api/records/999999").status_code == 404
+
+
+def test_timeline_counts_match_totals(tmp_path, run_dir):
+    client = TestClient(create_app(populate(tmp_path, run_dir)))
+    for q in ("/api/timeline?run=1&buckets=10", "/api/timeline?buckets=10"):
+        t = client.get(q).json()
+        assert len(t["points"]) == 10
+        assert sum(p["ids"] for p in t["points"]) == 4
+        assert sum(p["ips"] for p in t["points"]) == 1
+        assert sum(p["bypass"] for p in t["points"]) == 1
+    assert client.get("/api/timeline?run=1").json()["basis"] == "run"
+
+
+def test_compare_lists_sil_test_and_evaluator_report(tmp_path, run_dir):
+    db = populate(tmp_path, run_dir)  # run_dir = <test>/enforce/worker with 1 idps_drop
+    test_dir = run_dir.parent.parent
+    (test_dir / "run-manifest.json").write_text(json.dumps({"started": "2026-11-30T00:00:00Z", "commit": "abc1234"}))
+    (test_dir / "verdict.json").write_text(json.dumps({"passed": True, "fixture": "synthetic", "cases": [
+        {"case": "enforce", "passed": True, "gateway_report": {"frames_read": 6, "lost_frames": 0,
+         "idps": {"observations": 6, "blocked_frames": 1, "bypasses": 1, "queue_drops": 0}}}]}))
+    (run_dir.parent / "pattern-labels.jsonl").write_text(
+        json.dumps({"monotonic_ns": 1, "can_id": 256, "data": "00", "test_rpm": 7000}) + "\n")
+    analysis = tmp_path / "results" / "autohack" / "analysis"
+    analysis.mkdir(parents=True)
+    binary = {"tp": 9, "fp": 1, "tn": 80, "fn": 10, "precision": 0.9, "recall": 0.47, "f1": 0.62,
+              "false_positive_rate": 0.012, "accuracy": 0.89}
+    (analysis / "report.json").write_text(json.dumps({"frames": 100, "events": 12, "alerted_frames": 10,
+        "evaluation_kind": "provided_evaluation_input", "metrics": {"binary": binary, "per_rule": {},
+        "per_class": {"Normal": {"frames": 81, "alerted_frames": 1, "alert_rate": 1 / 81}}},
+        "native_runtime": {"big": True}}))
+    (analysis / "manifest.json").write_text(json.dumps({"mode": "external_evaluate", "status": "complete"}))
+    stray = tmp_path / "results" / "other"
+    stray.mkdir()
+    (stray / "report.json").write_text("{}")  # not the evaluator's: ignored, not an error
+    (stray / "manifest.json").write_text(json.dumps({"mode": "detect", "status": "complete"}))
+    ing = Ingestor(db, [tmp_path / "results"])
+    ing.scan_once()
+    assert ing.con.execute("SELECT COUNT(*) FROM ingest_errors").fetchone()[0] == 0
+    d = TestClient(create_app(db)).get("/api/compare").json()
+    case = d["sil"][0]["cases"][0]
+    assert case["gateway"]["frames_read"] == 6 and case["idps"]["observations"] == 5  # bypass re-report excluded
+    assert case["idps"]["ips"] == 1 and case["idps"]["bypass"] == 1
+    assert case["phases"] == ["pattern"] and case["by_can_id"][0]["sent"] == {"pattern": 1}
+    assert len(d["autohack"]) == 1
+    rep = d["autohack"][0]["report"]
+    assert rep["metrics"]["binary"] == binary and "native_runtime" not in rep
+
+
+def worker_with(d, n_obs, session=1):
+    d.mkdir(parents=True)
+    for n in ("ids-events.jsonl", "applications.jsonl"):
+        (d / n).touch()
+    (d / "observations.jsonl").write_text("".join(line(i, "observation", session=session) for i in range(1, n_obs + 1)))
+
+
+def label(path, n, rpm):
+    path.write_text("".join(json.dumps({"monotonic_ns": i, "can_id": 256, "data": "00", "test_rpm": rpm}) + "\n"
+                            for i in range(n)))
+
+
+def extended_run(tmp_path, final="verdict"):
+    """Layout of an --extended run: case folders with their own verdict.json, a reconnect case with
+    worker/ and worker-restarted/, and fault-phase label files."""
+    test_dir = tmp_path / "results" / "20261130-010000_idps_can_ext"
+    case = test_dir / "worker_reconnect-r1"
+    worker_with(case / "worker", 3)
+    worker_with(case / "worker-restarted", 4, session=2)
+    label(case / "normal-labels.jsonl", 2, 1000)
+    label(case / "unavailable-labels.jsonl", 1, 7000)
+    label(case / "recovered-normal-labels.jsonl", 3, 1000)
+    result = {"case": "worker_reconnect-r1", "passed": True, "gateway_report": {"frames_read": 7, "idps": {}}}
+    (case / "verdict.json").write_text(json.dumps(result))
+    (test_dir / "run-manifest.json").write_text(json.dumps({"started": "2026-11-30T01:00:00Z"}))
+    if final == "verdict":
+        (test_dir / "verdict.json").write_text(json.dumps({"passed": True, "cases": [result]}))
+    else:
+        (test_dir / "failure.json").write_text(json.dumps({"status": "failed_or_interrupted", "error": "RuntimeError('x')"}))
+    return test_dir
+
+
+def test_extended_run_case_verdicts_restart_and_fault_phases(tmp_path):
+    extended_run(tmp_path)
+    db = tmp_path / "d.sqlite3"
+    ing = Ingestor(db, [tmp_path / "results"])
+    ing.scan_once()
+    assert ing.con.execute("SELECT COUNT(*) FROM ingest_errors").fetchone()[0] == 0  # case verdict.json is not an error
+    d = TestClient(create_app(db)).get("/api/compare").json()
+    assert len(d["sil"]) == 1
+    case = d["sil"][0]["cases"][0]
+    assert len(case["run_ids"]) == 2 and case["idps"]["observations"] == 7  # worker + worker-restarted
+    assert case["phases"] == ["normal", "unavailable", "recovered-normal"]
+    assert case["by_can_id"][0]["sent"] == {"normal": 2, "unavailable": 1, "recovered-normal": 3}
+
+
+def test_interrupted_run_is_shown_with_its_finished_cases(tmp_path):
+    extended_run(tmp_path, final="failure")
+    db = tmp_path / "d.sqlite3"
+    Ingestor(db, [tmp_path / "results"]).scan_once()
+    t = TestClient(create_app(db)).get("/api/compare").json()["sil"][0]
+    assert t["passed"] is False and "RuntimeError" in t["failure"]["error"]
+    assert [c["case"] for c in t["cases"]] == ["worker_reconnect-r1"]
+
+
+def test_half_written_verdict_error_is_cleared_once_readable(tmp_path):
+    test_dir = extended_run(tmp_path)
+    good = (test_dir / "verdict.json").read_text()
+    (test_dir / "verdict.json").write_text(good[:10])
+    db = tmp_path / "d.sqlite3"
+    ing = Ingestor(db, [tmp_path / "results"])
+    ing.scan_once()
+    assert ing.con.execute("SELECT COUNT(*) FROM ingest_errors").fetchone()[0] == 1
+    (test_dir / "verdict.json").write_text(good)
+    ing._next_post_hoc = 0
+    ing.scan_once()
+    assert ing.con.execute("SELECT COUNT(*) FROM ingest_errors").fetchone()[0] == 0
+
+
+def test_damaged_compare_row_does_not_break_the_tab(tmp_path):
+    extended_run(tmp_path)
+    db = tmp_path / "d.sqlite3"
+    ing = Ingestor(db, [tmp_path / "results"])
+    ing.scan_once()
+    with ing.con:
+        ing.con.execute("INSERT INTO sil_tests VALUES ('x/verdict.json', 1, 'not json', '{', '{}')")
+    r = TestClient(create_app(db)).get("/api/compare")
+    assert r.status_code == 200 and len(r.json()["sil"]) == 1
