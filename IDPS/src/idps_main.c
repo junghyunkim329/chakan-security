@@ -78,6 +78,7 @@ int main(int argc,char **argv)
     FILE *frames=NULL,*events=NULL,*applications=NULL;
     uint64_t count=0,candidates=0,applied=0,errors=0,unconfirmed=0,gaps=0; unsigned session=0;
     pid_t source_pid=-1; uint64_t source_sequence=0,source_time=0;
+    int pending=0; canidps_frame previous={0};
     char *parent=strdup(path),*manifest_path=NULL; char run[33],exe[65]; unsigned char random[16];
     if (!parent || asprintf(&manifest_path,"%s/manifest.json",dir)<0) goto end;
     *strrchr(parent,'/')=0; struct stat st;
@@ -98,9 +99,12 @@ int main(int argc,char **argv)
         struct ucred cred; socklen_t len=sizeof(cred);
         if (getsockopt(peer,SOL_SOCKET,SO_PEERCRED,&cred,&len) || cred.uid!=geteuid()) { ++errors; close(peer); continue; }
         ++session;
-        if (source_pid!=cred.pid) { source_pid=cred.pid; source_sequence=0; source_time=0; }
+        if (source_pid!=cred.pid) {
+            unconfirmed+=pending!=0; pending=0;
+            source_pid=cred.pid; source_sequence=0; source_time=0;
+        }
         uint64_t last=source_sequence,last_time=source_time;
-        int pending=0; canidps_frame previous={0}; char *iface=NULL; char current_iface[16]={0};
+        int recovery=pending; char *iface=NULL; char current_iface[16]={0};
         while (!rt_interrupted) {
             unsigned char packet[97]; ssize_t n=recv(peer,packet,sizeof(packet),0);
             if (n<0 && errno==EINTR) continue;
@@ -111,6 +115,18 @@ int main(int argc,char **argv)
             if (!iface) { strcpy(current_iface,f.interface_name); json_object *s=json_object_new_string(f.interface_name);
                 iface=strdup(json_object_to_json_string_ext(s,JSON_C_TO_STRING_PLAIN)); json_object_put(s); if (!iface) { result=2; break; } }
             const char *actions[]={"forwarded","baseline_rejected","idps_drop","diagnostic_ignored"};
+            /* Only the first packet of a same-pid reconnect may resolve the
+             * preceding unanswered query; it is not a second input frame. */
+            if (recovery) {
+                recovery=0;
+                if (kind==CANIDPS_OBSERVATION && bypass && action!=CANIDPS_DROPPED && same_frame(&f,&previous)) {
+                    pending=0;
+                    if (record(frames,&f,iface,run,p.hash_hex,session,"observation","",actions[action],1) ||
+                        record(applications,&f,iface,run,p.hash_hex,session,"application","",actions[action],1)) { result=2; break; }
+                    continue;
+                }
+                ++unconfirmed; pending=0;
+            }
             if (kind==CANIDPS_APPLIED) {
                 if (!pending || !same_frame(&f,&previous)) { ++errors; break; }
                 pending=0; applied+=action==CANIDPS_DROPPED;
@@ -127,13 +143,19 @@ int main(int argc,char **argv)
             if (r && record(events,&f,iface,run,p.hash_hex,session,"security",r->name,enforce ? "drop_candidate":"observe_candidate",0)) { result=2; break; }
             if (kind==CANIDPS_QUERY) {
                 unsigned char reply[56]; canidps_encode_reply(reply,f.sequence,r ? CANIDPS_DROP:CANIDPS_ALLOW,p.hash);
-                if (send(peer,reply,sizeof(reply),MSG_NOSIGNAL)!=(ssize_t)sizeof(reply)) { ++errors; break; }
                 previous=f; pending=1;
+                if (send(peer,reply,sizeof(reply),MSG_NOSIGNAL)!=(ssize_t)sizeof(reply)) {
+                    /* A client timing out is a transport disconnect, not a
+                     * malformed protocol packet. Preserve its pending query. */
+                    if (errno!=EPIPE && errno!=ECONNRESET && errno!=ENOTCONN) result=2;
+                    break;
+                }
             }
         }
-        unconfirmed+=pending!=0; free(iface); close(peer);
+        free(iface); close(peer);
         if (result || once) break;
     }
+    unconfirmed+=pending!=0;
     {
         if (frames) { int bad=fflush(frames)!=0; if (fclose(frames)!=0) bad=1; frames=NULL; if (bad) result=2; }
         if (events) { int bad=fflush(events)!=0; if (fclose(events)!=0) bad=1; events=NULL; if (bad) result=2; }
