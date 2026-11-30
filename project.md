@@ -1,5 +1,7 @@
 # Adaptive Vehicle Cybersecurity SIL
 
+한국어 · [English](project.en.md)
+
 문서 기준일: 2026-11-30
 
 설계 기준: AUTOSAR Adaptive Platform R25-11 참고
