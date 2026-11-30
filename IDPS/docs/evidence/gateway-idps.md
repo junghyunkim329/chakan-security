@@ -166,14 +166,14 @@ bash ECU/scripts/run/idps-can-test.sh --decision-timeout-us 20000 --extended --n
 
 회귀 시험은 production 수신 helper·validator·C IPC·cache를 사용한다. 10ms마다 16개 정상 EngineStatus를 보내고 peer가 각 요청에 15ms 뒤 ALLOW를 반환한다(20ms timeout). 수정 전에는 54개 검사 중 3개가 실패해 실제 대기열의 50ms 초과 상태가 Fresh/ignition 허용으로 남는 것을 재현했다. 수정 후에는 판정 우회 0인 상태에서 STALE·ignition 거부를 확인했다. 일반 권한 시험은 UDP로 CAN 프레임을 운반하므로 vxcan 검증과 구분한다. CTest는 60ms 대기열 보존과 timestamp 누락/잘림 시 fallback 금지도 검사한다.
 
-실제 vxcan 재확인은 아직 실행 전이다. 다음 root 명령은 기존 기본 3-case와 새 `receive_backlog`를 수행한다. 새 case는 소유한 vxcan에서 실제 커널 수신 timestamp·validator·C IPC·cache ignition gate까지 검증하며, 지연 peer는 제어된 시험용 ALLOW 응답기다. full Gateway 경로는 앞의 기본 3-case가 다루며 LIN actuator 결과는 주장하지 않는다.
+당시 실제 vxcan 재확인은 실행 전이었고, 후속 실패·수정·성공 기록은 아래에 이어진다. 다음 root 명령은 기존 기본 3-case와 새 `receive_backlog`를 수행한다. 새 case는 소유한 vxcan에서 실제 커널 수신 timestamp·validator·C IPC·cache ignition gate까지 검증하며, 지연 peer는 제어된 시험용 ALLOW 응답기다. full Gateway 경로는 앞의 기본 3-case가 다루며 LIN actuator 결과는 주장하지 않는다.
 
 ```bash
 cd /home/shsh/chakan-security
 bash ECU/scripts/run/idps-can-test.sh --decision-timeout-us 20000
 ```
 
-원본 데이터·실행 결과는 Git에 포함하지 않는다. 이전 각 30분 측정값은 이전 리비전의 기록으로 유지하며 변경 후 장시간 성능·SIL 통합 통과로 표현하지 않는다.
+원본 데이터·실행 결과는 Git에 포함하지 않는다. 이전 각 30분 측정값은 이전 리비전의 기록으로 유지하며 변경 후 장시간 성능 통과로 표현하지 않는다.
 
 이번 수정의 일반 권한 검증: 전체 ECU/IDPS pytest 141개 통과, subtest 14개 통과, root 전용 ECU CAN 주기 시험 1개 미실행. `SIL_CODEC_VECTORS=.../build/codec_vectors python3 -m pytest ECU/tests IDPS/tests -q`로 C/Python codec 대조도 포함했다. ECU CTest 19/19, IDPS CTest 2/2와 전체 빌드·Python 구문·diff 검사를 통과했다. 새 CTest의 socketpair가 샌드박스에서 차단돼 첫 시도는 중단했으며, socket 접근이 허용된 일반 사용자 실행으로 다시 확인했다. 루트 권한은 사용하지 않았다.
 
@@ -184,6 +184,26 @@ bash ECU/scripts/run/idps-can-test.sh --decision-timeout-us 20000
 
 새 receive_backlog는 EngineStatus 16개를 실제 송신했지만 native 수신 probe가 5초 제한에 도달했다. 따라서 STALE/ignition 회귀가 vxcan에서 검증됐다고 주장하지 않는다. 원인은 시험 필터 mask `0xE00007FF`에 CAN_ERR_FLAG가 들어간 것이다. [Linux v7.0 af_can.c `can_rcv_list_find`](https://github.com/torvalds/linux/blob/v7.0/net/can/af_can.c#L347-L355)는 mask의 이 비트가 설정되면 오류 메시지 전용 수신 목록을 선택한다. [공식 SocketCAN SFF 필터 설명](https://docs.kernel.org/networking/can.html#can-filter-usage-optimisation)에 따라 `CAN_EFF_FLAG | CAN_RTR_FLAG | CAN_SFF_MASK`로 고쳤다. 이는 시험용 수신 필터 수정이며 Gateway·IDPS 런타임과 freshness 임계값은 변경하지 않는다.
 
-루트 권한 없는 회귀 시험은 실제 AF_CAN socket을 전체 interface 수신에 등록한 뒤 `/proc/net/can/rcvlist_sff`에서 EngineStatus 데이터 구독을 확인한다. interface 생성이나 CAN 송신은 수행하지 않는다. 수정 전에는 동일 필터가 `rcvlist_err`에만 등록되어 실패했고, 수정 후에는 데이터 목록 등록과 기존 15ms ALLOW 회귀 시험이 통과했다. 새 vxcan 재실행은 여전히 대기 중이며 위 root 명령으로 실행한다.
+루트 권한 없는 회귀 시험은 실제 AF_CAN socket을 전체 interface 수신에 등록한 뒤 `/proc/net/can/rcvlist_sff`에서 EngineStatus 데이터 구독을 확인한다. interface 생성이나 CAN 송신은 수행하지 않는다. 수정 전에는 동일 필터가 `rcvlist_err`에만 등록되어 실패했고, 수정 후에는 데이터 목록 등록과 기존 15ms ALLOW 회귀 시험이 통과했다. 필터 수정 직후에는 새 vxcan 재실행 대기 상태였으며, 아래에 실제 재실행 결과를 기록한다.
 
 필터 수정 후 전체 ECU/IDPS pytest는 142개 및 subtest 14개 통과, root 전용 CAN 주기 시험 1개 미실행이다. 별도 코드 검토에서 CAN 모듈 자동 로딩 이전의 `/proc` 접근 가능성을 지적해 socket 생성 뒤 수신 목록을 읽도록 보완했다.
+
+
+### 수정 후 실제 vxcan 재확인: 4/4 통과
+
+로컬 실행 `20261130-151354_idps_can_f2fdd401`, 코드 `06875c799328f06139f1defb632a41c145d90e41`, Linux `7.0.0-43-generic` / x86_64 / 4 logical CPU. 기본 observe·enforce·worker_failed와 receive_backlog **4개 모두 통과**했다. manifest의 source 16개를 기록 commit·현재 소스와 대조했고 binary 8개도 현재 빌드 hash와 일치했다.
+
+| 항목 | 관측 | 차단 | worker 실패 |
+| --- | --- | --- | --- |
+| Gateway 처리 frame | 80 | 80 | 80 |
+| 추가 차단 | 0 | 10 | 0 |
+| 판정 우회 | 0 | 0 | 40 |
+| timestamp 오류 | 0 | 0 | 0 |
+| 기존 counter 손실 / 입력 거부 | 0 / 0 | 0 / 0 | 0 / 0 |
+| worker 관측 / 적용 ACK | 80 / 0 | 80 / 80 | 40 / 40 |
+
+원본 관측을 송신 라벨·순번·CAN ID·payload·기존 검사 결과로 대조했고, 적용 ACK의 source timestamp·순번·payload·실제 action도 확인했다. 차단은 등록된 시험 RPM=7000 EngineStatus 10개에만 발생했다. worker 실패 후의 로그 송신 누락 40개·판정 우회 40개는 의도한 장애 결과이며, CAN 입력 손실로 해석하지 않는다.
+
+receive_backlog는 실제 vxcan에서 EngineStatus 16개를 수신했다. 송신 라벨의 인접 간격은 10.084~11.307ms였고, peer의 15ms ALLOW 지연 / 20ms timeout 시험 입력을 적용했다. native 출력은 `ingress_age_ns=90898971 bypasses=0`, **54 checks, 0 failures**이며 native/probe stderr는 비어 있다. 즉 마지막 캐시 상태의 수신 나이 약 90.899ms가 보존되어 기존 50ms STALE 기준을 넘었고 ignition gate를 통과하지 못했다. 판정 timeout 우회에 의존해 시험을 통과한 것이 아니다.
+
+이 성공으로 PR 댓글의 수신 큐 freshness 회귀를 실제 vxcan·production 수신 helper·validator·C IPC·cache ignition gate 범위에서 확인했다. 지연 peer는 시험용 응답기이고 full Gateway 정상 경로는 기본 3-case로 별도 확인했다. 이번 실행은 확장 장애 5회 반복·각 30분 정상 측정을 다시 수행하지 않았으며, 이전 `748dd44`의 21-case 증거와 구분한다. full 원격 BodyControl/LIN actuator·물리 CAN·kernel socket drop·OEM 시간 동기화·양산 적합성은 검증 범위가 아니다. 원본 결과는 계속 로컬 전용으로 보관한다.
