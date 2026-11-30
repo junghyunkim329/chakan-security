@@ -15,6 +15,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Werror -Wshadow
 	$<$<COMPILE_LANGUAGE:C>:-Wmissing-prototypes>)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+include(ECU/cmake/runtime-dependencies.cmake)
 
 # ---- CAN signal tables generated from the single YAML definition (project.md §5.3) ----
 set(SIL_SIGNALS_YAML ${CMAKE_SOURCE_DIR}/config/signals/can.yaml)
@@ -116,8 +117,7 @@ add_library(sil_em STATIC ECU/src/adaptive/execution-manager/supervisor.cpp)
 target_include_directories(sil_em PUBLIC ECU/src/adaptive/execution-manager)
 
 # manifest parsing uses Boost.PropertyTree (header-only) from the pinned local Boost (scripts/setup/build-vsomeip.sh)
-set(SIL_BOOST_INCLUDE ${CMAKE_SOURCE_DIR}/third_party/boost-root/usr/include)
-if(EXISTS ${SIL_BOOST_INCLUDE}/boost/property_tree/json_parser.hpp)
+if(SIL_BOOST_INCLUDE)
 	add_library(sil_em_manifest STATIC ECU/src/adaptive/execution-manager/manifest.cpp)
 	target_include_directories(sil_em_manifest SYSTEM PUBLIC ${SIL_BOOST_INCLUDE})
 	target_link_libraries(sil_em_manifest PUBLIC sil_em)
@@ -139,7 +139,6 @@ add_executable(doip_gateway ECU/src/gateway/doip_main.cpp)
 target_link_libraries(doip_gateway PRIVATE sil_doip)
 
 # ---- SOME/IP processes (need vSomeIP built into third_party/vsomeip, see scripts/setup/build-vsomeip.sh) ----
-find_package(vsomeip3 CONFIG QUIET PATHS ${CMAKE_SOURCE_DIR}/third_party/vsomeip NO_DEFAULT_PATH)
 if(vsomeip3_FOUND)
 	find_package(Threads REQUIRED)
 	add_executable(vehicle_gateway ECU/src/gateway/gateway_main.cpp)
@@ -149,7 +148,15 @@ if(vsomeip3_FOUND)
 	add_executable(vehicle_state_consumer ECU/src/adaptive/vehicle-state/consumer_main.cpp)
 	target_link_libraries(vehicle_state_consumer PRIVATE sil_services sil_heartbeat vsomeip3 Threads::Threads)
 else()
-	message(STATUS "vSomeIP not found in third_party/vsomeip: vehicle_gateway and vehicle_state_consumer are skipped")
+	message(STATUS "vSomeIP missing: vehicle_gateway, body_control_client and vehicle_state_consumer are excluded")
+endif()
+
+if(SIL_REQUIRE_RUNTIME_DEPS)
+	foreach(runtime_target execution_manager test_manifest vehicle_gateway body_control_client vehicle_state_consumer)
+		if(NOT TARGET ${runtime_target})
+			message(FATAL_ERROR "Required runtime target is missing: ${runtime_target}")
+		endif()
+	endforeach()
 endif()
 
 # ---- tests ----

@@ -1,0 +1,25 @@
+name: Complete ECU runtime build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools in the disposable runner
+        run: |
+          apt-get update
+          apt-get install -y build-essential cmake ninja-build git pkg-config libssl-dev libjson-c-dev libarchive-dev python3 python3-yaml python3-pytest util-linux
+          useradd --create-home silbuilder
+          chown -R silbuilder "$GITHUB_WORKSPACE"
+      - name: Prepare approved Boost and vSomeIP inputs (foreground)
+        run: runuser -u silbuilder -- env SIL_BUILD_CHILD=1 bash ECU/scripts/setup/build-vsomeip.sh
+      - name: Require and build every runtime target
+        run: runuser -u silbuilder -- bash ECU/scripts/ci/check-runtime-build.sh
+      - name: Check missing dependency and reduced build behavior
+        run: runuser -u silbuilder -- python3 -m pytest -q ECU/tests/setup/test_runtime_dependencies.py
