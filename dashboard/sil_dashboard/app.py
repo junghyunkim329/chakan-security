@@ -85,7 +85,11 @@ def create_app(db: Path, poll_s: float = 0.5, status_every_s: float = 1.0) -> Fa
         meta = {r["key"]: r["value"] for r in con.execute("SELECT key, value FROM meta")}
         heartbeat = float(meta.get("ingest_heartbeat_unix", "0") or 0)
         last_obs = con.execute(f"SELECT MAX(id) m FROM records WHERE kind='observation'{where}", args).fetchone()["m"]
-        errors = con.execute("SELECT COUNT(*) c FROM ingest_errors").fetchone()["c"]
+        if run is None:
+            errors = con.execute("SELECT COUNT(*) c FROM ingest_errors").fetchone()["c"]
+        else:
+            errors = con.execute("SELECT COUNT(*) c FROM ingest_errors WHERE path IN (SELECT path FROM files WHERE run_id=?)",
+                                 (run,)).fetchone()["c"]
         reasons = {STATUS_NAMES.get(r["validation_status"], str(r["validation_status"])): r["c"] for r in con.execute(
             "SELECT validation_status, COUNT(*) c FROM records WHERE kind='security' AND rule_id='GATEWAY_INPUT_REJECTED'"
             f"{where} GROUP BY validation_status", args)}
@@ -110,18 +114,24 @@ def create_app(db: Path, poll_s: float = 0.5, status_every_s: float = 1.0) -> Fa
             "SELECT"
             " SUM(CASE WHEN a.action='idps_drop' THEN 1 ELSE 0 END) applied,"
             " SUM(CASE WHEN a.id IS NULL AND b.bypassed=1 OR a.bypassed=1 THEN 1 ELSE 0 END) bypassed,"
-            " SUM(CASE WHEN a.id IS NULL AND b.bypassed IS NULL THEN 1 ELSE 0 END) unconfirmed,"
+            " SUM(CASE WHEN a.id IS NULL AND b.bypassed IS NULL AND s.settled THEN 1 ELSE 0 END) unconfirmed,"
+            " SUM(CASE WHEN a.id IS NULL AND b.bypassed IS NULL AND NOT s.settled THEN 1 ELSE 0 END) in_flight,"
             " SUM(CASE WHEN a.id IS NOT NULL AND a.action!='idps_drop' AND a.bypassed=0 THEN 1 ELSE 0 END) other,"
             " COUNT(*) candidates"
-            " FROM records s LEFT JOIN records a ON a.run_id=s.run_id AND a.kind='application'"
+            # A candidate is "settled" once the worker finished (manifest) or the Gateway already
+            # applied a later frame of the same run; before that its result may simply not be ingested yet.
+            " FROM (SELECT c.*, (r.manifest IS NOT NULL OR EXISTS (SELECT 1 FROM records x WHERE x.run_id=c.run_id"
+            "   AND x.kind='application' AND (x.session>c.session OR (x.session=c.session AND x.sequence>c.sequence)))) settled"
+            "   FROM records c JOIN runs r ON r.id=c.run_id WHERE c.kind='security' AND c.action='drop_candidate') s"
+            " LEFT JOIN records a ON a.run_id=s.run_id AND a.kind='application'"
             "  AND a.session=s.session AND a.sequence=s.sequence"
             # The bypass record may come in a later session of the same worker run (after reconnect).
             " LEFT JOIN (SELECT run_id, sequence, MAX(bypassed) bypassed FROM records WHERE kind='observation' AND bypassed=1"
             "  GROUP BY run_id, sequence) b ON b.run_id=s.run_id AND b.sequence=s.sequence"
-            f" WHERE s.kind='security' AND s.action='drop_candidate'{where}", args).fetchone()
+            f" WHERE 1=1{where}", args).fetchone()
         observe = con.execute(f"SELECT COUNT(*) c FROM records WHERE kind='security' AND action='observe_candidate'"
                               f"{run_filter(run)[0]}", run_filter(run)[1]).fetchone()["c"]
-        return {k: (row[k] or 0) for k in ("candidates", "applied", "bypassed", "unconfirmed", "other")} | {"observe_only": observe}
+        return {k: (row[k] or 0) for k in ("candidates", "applied", "bypassed", "unconfirmed", "in_flight", "other")} | {"observe_only": observe}
 
     def notable(con, after: int, run: int | None, limit: int) -> list[dict]:
         where, args = run_filter(run)
@@ -194,10 +204,14 @@ def create_app(db: Path, poll_s: float = 0.5, status_every_s: float = 1.0) -> Fa
         """SSE. Each notable row carries `id:` so a reconnecting browser resumes
         after the last row it saw (Last-Event-ID) without gaps or duplicates."""
         start = after
-        if last_event_id and last_event_id.isdigit():
+        if last_event_id and last_event_id.isascii() and last_event_id.isdecimal():
             start = int(last_event_id)
         if start is None:
-            start = 0
+            # No position given: stream only what arrives from now on, so history is never
+            # replayed as fresh alarms.
+            with conn() as con:
+                where, args = run_filter(run)
+                start = con.execute(f"SELECT COALESCE(MAX(id), 0) m FROM records WHERE {NOTABLE}{where}", args).fetchone()["m"]
 
         async def gen():
             cursor = start

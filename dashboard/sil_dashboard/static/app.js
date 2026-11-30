@@ -27,7 +27,7 @@ const STATUS_KO = {
 const state = {
   run: "", es: null, lastId: 0, paused: false, sound: false, audio: null,
   rate: [], prevTotal: null, prevAt: null, lastChangeAt: Date.now(), events: 0,
-  toastQueue: 0, toastTimer: null, lastBeep: 0, runs: [],
+  toastQueue: 0, toastTimer: null, lastBeep: 0, runs: [], gen: 0,
 };
 
 function el(tag, cls, text) {
@@ -151,6 +151,7 @@ function renderStatus(s) {
   $("f-applied").textContent = fmt(p.applied);
   $("f-bypass").textContent = fmt(p.bypassed);
   $("f-unconf").textContent = fmt(p.unconfirmed);
+  $("f-inflight").textContent = fmt(p.in_flight);
   $("f-observe").textContent = fmt(p.observe_only);
   $("errs").textContent = s.ingest_errors ? `수집 오류 ${fmt(s.ingest_errors)}건 (/api/ingest-errors)` : "";
 
@@ -234,10 +235,10 @@ async function refreshSlow() {
     state.runs = runs;
     const sel = $("run");
     for (const r of runs) {
-      if (!sel.querySelector(`option[value="${r.id}"]`)) {
-        const o = el("option", "", `${r.simulated ? "[시뮬] " : ""}${r.label}${r.manifest ? ` · ${r.manifest.mode} · ${r.manifest.status}` : " · 실행 중"}`);
-        o.value = r.id; sel.append(o);
-      }
+      let o = sel.querySelector(`option[value="${r.id}"]`);
+      if (!o) { o = el("option"); o.value = r.id; sel.append(o); }
+      // Refresh every time: a run first seen while running gets its manifest later.
+      o.textContent = `${r.simulated ? "[시뮬] " : ""}${r.label}${r.manifest ? ` · ${r.manifest.mode} · ${r.manifest.status}` : " · 실행 중"}`;
     }
     const shown = state.run ? runs.filter((r) => String(r.id) === state.run) : runs;
     $("sim-badge").hidden = !shown.some((r) => r.simulated);
@@ -246,19 +247,25 @@ async function refreshSlow() {
 
 // ---------- stream ----------
 async function start() {
-  if (state.es) state.es.close();
+  const gen = ++state.gen; // a newer start() (run switched) makes this one stale
+  if (state.es) { state.es.close(); state.es = null; }
   state.lastId = 0; state.events = 0; state.rate = []; state.prevTotal = null; state.prevAt = null;
   $("events").replaceChildren(); $("live").replaceChildren();
+  let loaded = false;
   try {
     const [status, recent, live] = await Promise.all([get("/api/status"), get("/api/events?latest=1&limit=200"), get("/api/observations?limit=50")]);
+    if (gen !== state.gen) return;
     addEvents(recent, false);
     addLive(live);
     renderStatus(status);
+    loaded = true;
   } catch (e) {
+    if (gen !== state.gen) return;
     pill("conn", "bad", "서버 오류");
   }
   const u = q("/api/stream");
-  u.searchParams.set("after", state.lastId);
+  // Without a loaded position the server starts at "now", so old events never re-alarm.
+  if (loaded) u.searchParams.set("after", state.lastId);
   const es = new EventSource(u);
   state.es = es;
   es.onopen = () => pill("conn", "ok", "실시간 연결됨");

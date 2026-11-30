@@ -16,12 +16,12 @@ CAN(vxcan) → vehicle_gateway → canidpsd ─(JSONL 파일)→ ingest ─(SQLi
 | --- | --- | --- |
 | 실시간 CAN 로그 | 1초마다 최신 frame, 검증 결과, 처리 | `observations.jsonl` |
 | 탐지·차단 이벤트 + 알람 | IDS 탐지(빨강), IPS 적용 결과(파랑), 토스트·소리·브라우저 알림 | `ids-events.jsonl`, `applications.jsonl` |
-| IPS 처리 흐름 | 차단 후보 → 실제 차단 / 우회 / 미확인 | 후보를 같은 `session`·`sequence`의 적용 기록과 짝지음. 우회는 Gateway가 관측(`observations.jsonl`, `bypassed: true`)으로 다시 보고한 기록과 짝지음 |
+| IPS 처리 흐름 | 차단 후보 → 실제 차단 / 우회 / 판정 반영 대기 / 미확인 | 후보를 같은 `session`·`sequence`의 적용 기록과 짝지음. 우회는 Gateway가 관측(`observations.jsonl`, `bypassed: true`)으로 다시 보고한 기록과 짝지음 |
 | 규칙별 탐지 | 등록 패턴, Gateway 기본 검증 거부와 그 이유(CRC, 미등록 ID 등) | `rule_id`, `validation_status` |
 | CAN ID별 수신 | ID별 frame 수, 거부 수, 마지막 수집 시각 | `observations.jsonl` |
 | 상태 표시 | 화면↔서버 연결, 수집기 응답, "데이터 없음"과 "탐지 없음" 구분 | ingest heartbeat |
 
-차단 후보만으로는 차단 성공으로 세지 않습니다. Gateway가 `idps_drop`으로 적용을 확인한 것만 "실제 차단"입니다. 화면 시각은 수집기가 읽은 시각(벽시계)입니다. 기록 안의 `source_timestamp_ns`는 Gateway monotonic 시각이라 서로 다릅니다.
+차단 후보만으로는 차단 성공으로 세지 않습니다. Gateway가 `idps_drop`으로 적용을 확인한 것만 "실제 차단"입니다. 적용 기록이 없는 후보는 worker가 끝났거나(manifest) 같은 실행의 더 뒤 frame이 이미 적용됐을 때만 "미확인"으로 셉니다. 그 전에는 기록이 아직 안 읽혔을 수 있어서 "판정 반영 대기"로 따로 보여 줍니다. 화면 시각은 수집기가 읽은 시각(벽시계)입니다. 기록 안의 `source_timestamp_ns`는 Gateway monotonic 시각이라 서로 다릅니다.
 
 ## 설치 (root 필요 없음)
 
@@ -79,9 +79,14 @@ cd dashboard && ~/.venvs/sil-dashboard/bin/python -m pytest -q tests
 | IPS 분류 | 후보를 실제 차단·우회·미확인으로 나눔 |
 | 읽기 전용 | 모든 API가 POST를 거부(405) |
 | SSE 재연결 | `Last-Event-ID` 다음부터 빠짐·중복 없이 이어 받음 |
+| SSE 시작 위치 | 위치 없이 연결하면 "지금"부터만 받아, 옛 탐지가 새 알람으로 다시 울리지 않음 |
+| 결과 폴더 삭제 | 읽을 수 없는 파일은 오류로 한 번 기록하고 다른 실행은 계속 수집 |
+| 판정 반영 대기 | 실행 중 후보는 미확인으로 세지 않고, 끝난 뒤에만 미확인으로 셈 |
+| 실행별 수집 오류 | 실험을 고르면 그 실행의 수집 오류만 셈 |
 
 2026-11-30 확인 내역은 다음과 같습니다.
 - 테스트 9/9 통과(우회 재보고·확장 ID 시험 추가 후). 해시 고정 설치를 새 가상환경에 해서 다시 확인했어요.
+- PR #16 코드 리뷰 반영 후 테스트 14/14 통과. 새 시험 6개는 고치기 전 코드에서 실패하는 것을 확인했어요. 고친 뒤 실제 enforce 실행은 그대로 차단 후보 10 → 실제 차단 10, 미확인 0이에요.
 - 시뮬레이션 60초 화면 확인(Firefox headless 스크린샷). 초당 약 350 frame으로, `can.yaml` 주기 합과 같아요.
 - 이 브랜치의 실제 `canidpsd`를 root 없이 빌드해 enforce 모드로 실행했어요. 로컬 소켓으로 3개 frame을 보냈어요(정상 1, CRC 거부 1, 등록 패턴 1).
   - 그 출력을 ingest한 결과 오류 0건이었어요.
@@ -103,6 +108,7 @@ cd dashboard && ~/.venvs/sil-dashboard/bin/python -m pytest -q tests
 - 실시간 로그는 1초마다 최신 15개 frame만 보여 줍니다. 전체 기록은 IDPS 결과 파일과 SQLite에 있습니다.
 - 현재 live IDPS 추가 판정은 **등록 패턴**뿐입니다. AutoHack 파일 IDS의 4개 규칙은 live 경로에 연결되지 않았습니다(`IDPS/docs/evidence/gateway-idps.md`).
 - 대시보드 DB(`dashboard/var/`)는 로컬 전용이며 Git에서 제외합니다.
+- 상태 계산은 화면을 연 사람마다 1초에 한 번씩 DB 전체 기준으로 다시 합니다(2026-11-30, 약 31만 줄에서 0.04초). 기록이 수백만 줄로 쌓이면 느려질 수 있어 별도 이슈로 남겼습니다.
 - 2026-11-30 IDS 코드 리뷰에서 문제를 하나 찾았어요(아직 고치지 않음).
   - 상황: worker 응답이 늦어 Gateway가 우회하면, 그 우회 기록을 worker가 sequence 역행으로 보고 버릴 수 있어요.
   - 영향: 이 경우 화면에는 그 후보가 "우회"가 아니라 "미확인"으로 보여요.

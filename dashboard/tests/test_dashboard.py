@@ -108,7 +108,9 @@ def test_status_classifies_candidates_by_actual_application(tmp_path, run_dir):
     s = client.get("/api/status").json()
     assert s["totals"] == {"observation": 6, "security": 4, "application": 2}
     assert s["rules"] == {"GATEWAY_INPUT_REJECTED": 1, "TEST_ONLY_RPM_7000": 3}
-    assert s["prevention"] == {"candidates": 3, "applied": 1, "bypassed": 1, "unconfirmed": 1, "other": 0, "observe_only": 0}
+    # seq 5 has no application yet and nothing later was applied: still in flight, not an evidence gap.
+    assert s["prevention"] == {"candidates": 3, "applied": 1, "bypassed": 1, "unconfirmed": 0, "in_flight": 1,
+                               "other": 0, "observe_only": 0}
     assert s["bypassed"] == 1
     assert s["reject_reasons"] == {"CRC": 1}
     ids = client.get("/api/can-ids").json()
@@ -132,7 +134,7 @@ def sse_records(text):
 
 def test_sse_resumes_after_last_event_id(tmp_path, run_dir):
     client = TestClient(create_app(populate(tmp_path, run_dir), poll_s=0.01))
-    first = sse_records(client.get("/api/stream?once=1").text)
+    first = sse_records(client.get("/api/stream?once=1&after=0").text)
     # 4 security events + idps_drop + the bypass observation; plain forwards are not notable
     assert len(first) == 6
     kinds = [r["kind"] for _, r in first]
@@ -157,3 +159,60 @@ def test_flagged_can_id_is_ingested_and_labelled(tmp_path, run_dir):
     assert ing.con.execute("SELECT COUNT(*) FROM ingest_errors").fetchone()[0] == 0
     ev = TestClient(create_app(db)).get("/api/events").json()
     assert ev[0]["can_id_hex"] == "0x00000123 [EFF]" and ev[0]["status_name"] == "FRAME_FORMAT"
+
+
+def test_candidate_becomes_unconfirmed_once_run_is_settled(tmp_path, run_dir):
+    db = populate(tmp_path, run_dir)
+    (run_dir / "manifest.json").write_text('{"status": "complete"}')
+    Ingestor(db, [tmp_path / "results"]).scan_once()
+    p = TestClient(create_app(db)).get("/api/status").json()["prevention"]
+    assert p["unconfirmed"] == 1 and p["in_flight"] == 0
+
+
+def test_later_application_settles_candidate(tmp_path, run_dir):
+    db = populate(tmp_path, run_dir)
+    append(run_dir / "observations.jsonl", line(6, "observation", action="pending"))
+    append(run_dir / "applications.jsonl", line(6, "application", action="forwarded"))
+    Ingestor(db, [tmp_path / "results"]).scan_once()
+    p = TestClient(create_app(db)).get("/api/status").json()["prevention"]
+    assert p["unconfirmed"] == 1 and p["in_flight"] == 0
+
+
+def test_stream_without_position_starts_now(tmp_path, run_dir):
+    client = TestClient(create_app(populate(tmp_path, run_dir), poll_s=0.01))
+    assert sse_records(client.get("/api/stream?once=1").text) == []
+    bad = client.get("/api/stream?once=1&after=0", headers={"Last-Event-ID": b"\xb2"})
+    assert bad.status_code == 200 and len(sse_records(bad.text)) == 6
+
+
+def test_removed_run_folder_does_not_stop_ingest(tmp_path, run_dir, monkeypatch):
+    append(run_dir / "observations.jsonl", line(1, "observation"))
+    other = tmp_path / "results" / "20261130-000001_idps_can_other" / "enforce" / "worker"
+    other.mkdir(parents=True)
+    append(other / "observations.jsonl", line(1, "observation"))
+    ing = Ingestor(tmp_path / "d.sqlite3", [tmp_path / "results"])
+    real_open = open
+
+    def flaky_open(path, *a, **k):
+        if str(path).startswith(str(run_dir)):
+            raise FileNotFoundError(path)
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", flaky_open)
+    assert ing.scan_once() == 1  # the other run is still ingested
+    assert ing.scan_once() == 0
+    assert ing.con.execute("SELECT COUNT(*) FROM ingest_errors").fetchone()[0] == 1
+
+
+def test_ingest_error_count_follows_selected_run(tmp_path, run_dir):
+    append(run_dir / "observations.jsonl", "not json\n" + line(1, "observation"))
+    other = tmp_path / "results" / "20261130-000001_idps_can_other" / "enforce" / "worker"
+    other.mkdir(parents=True)
+    append(other / "observations.jsonl", line(1, "observation"))
+    db = tmp_path / "d.sqlite3"
+    Ingestor(db, [tmp_path / "results"]).scan_once()
+    client = TestClient(create_app(db))
+    runs = {r["label"].split("/")[0]: r["id"] for r in client.get("/api/runs").json()}
+    assert client.get("/api/status").json()["ingest_errors"] == 1
+    assert client.get(f"/api/status?run={runs['20261130-000000_idps_can_test']}").json()["ingest_errors"] == 1
+    assert client.get(f"/api/status?run={runs['20261130-000001_idps_can_other']}").json()["ingest_errors"] == 0

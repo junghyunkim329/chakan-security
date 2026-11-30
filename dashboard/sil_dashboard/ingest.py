@@ -98,8 +98,12 @@ class Ingestor:
                 self._manifest(rid, run_dir)
             for name, kind in FILES.items():
                 path = run_dir / name
-                if path.is_file():
-                    added += self._follow(rid, path, kind)
+                try:
+                    if path.is_file():
+                        added += self._follow(rid, path, kind)
+                except OSError as exc:
+                    # A run folder removed or made unreadable must not stop the other runs.
+                    self._error_once(path, -1, f"cannot read file: {type(exc).__name__}")
         with self.con:
             self.con.execute("INSERT OR REPLACE INTO meta VALUES ('ingest_heartbeat_wall', ?)", (now_wall(),))
             self.con.execute("INSERT OR REPLACE INTO meta VALUES ('ingest_heartbeat_unix', ?)", (f"{time.time():.3f}",))
@@ -107,9 +111,12 @@ class Ingestor:
 
     def _manifest(self, rid: int, run_dir: Path) -> None:
         path = run_dir / "manifest.json"
-        if not path.is_file():
-            return
-        mtime = path.stat().st_mtime_ns
+        try:
+            if not path.is_file():
+                return
+            mtime = path.stat().st_mtime_ns
+        except OSError:
+            return  # folder removed meanwhile; the file loop records it
         row = self.con.execute("SELECT manifest_mtime_ns FROM runs WHERE id=?", (rid,)).fetchone()
         if row and row[0] == mtime:
             return
