@@ -7,14 +7,17 @@ permissions:
 jobs:
   runtime:
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container:
+      image: ubuntu:26.04
+      volumes:
+        - /etc/ssl/certs/ca-certificates.crt:/run/ci-host-ca.crt:ro
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools in the disposable runner
         run: |
-          apt-get update
-          apt-get install -y build-essential cmake ninja-build git pkg-config libssl-dev libjson-c-dev libarchive-dev python3 python3-yaml python3-pytest util-linux
+          sh ECU/scripts/ci/prepare-apt.sh
+          apt-get install -y ca-certificates build-essential cmake ninja-build git pkg-config libssl-dev libjson-c-dev libarchive-dev python3 python3-yaml python3-pytest util-linux
           useradd --create-home silbuilder
           chown -R silbuilder "$GITHUB_WORKSPACE"
       - name: Prepare approved Boost and vSomeIP inputs (foreground)
@@ -27,12 +30,15 @@ jobs:
         run: runuser -u silbuilder -- python3 -m pytest -q ECU/tests/tools/test_idps_timeout.py ECU/tests/tools/test_receive_overflow.py
   idps-native:
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container:
+      image: ubuntu:26.04
+      volumes:
+        - /etc/ssl/certs/ca-certificates.crt:/run/ci-host-ca.crt:ro
     steps:
       - uses: actions/checkout@v4
       - name: Install native IDS test dependencies
         run: |
-          apt-get update
-          apt-get install -y build-essential cmake pkg-config libssl-dev libjson-c-dev libarchive-dev python3 python3-pytest
+          sh ECU/scripts/ci/prepare-apt.sh
+          apt-get install -y ca-certificates build-essential cmake pkg-config libssl-dev libjson-c-dev libarchive-dev python3 python3-pytest
       - name: Build worker and run real IPC regressions
         run: bash IDPS/scripts/ci/check-native.sh
