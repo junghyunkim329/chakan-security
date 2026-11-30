@@ -279,6 +279,8 @@ CRC-8 프로젝트 프로파일:
 
 이 배수와 연속 횟수는 SIL 시험을 위한 프로젝트 정책이며 제조사 고장 허용 시간 요구사항이 아니다.
 
+2026-11-30 PR #11 수신 큐 지연 수정: freshness의 기준은 userspace dequeue 시각이 아니라 `SO_TIMESTAMPNS_NEW`로 얻은 커널 수신 시각이다. Gateway의 `recvmsg` 경로를 관측·차단·IDPS 미사용 모두에 적용하고, 기존 3/5주기와 BodyControl 상태 조건은 유지한다. Linux timestamp는 realtime이므로 수신 전후의 realtime/monotonic 상관값 중 실행 중 관측한 최대 offset으로 보수적으로 변환한다. 시계가 뒤로 움직이면 나이를 과대평가할 수 있으며 실행 중 과거 offset을 줄여 오래된 값을 최신화하지 않는다. timestamp 누락·잘림·미래값은 stderr에 기록하고 캐시에 적용하지 않는다. 이는 IDPS 오류 시 추가 판정 우회와 별개인 수신 시각 검증이다. [Linux timestamp 공식 문서](https://docs.kernel.org/networking/timestamping.html)의 소프트웨어 수신 시각을 사용하며 물리 CAN controller/hardware timestamp·송신 ECU 생성 시각을 보장하지 않는다. 시계 불연속이 샘플 사이에 발생했다가 되돌아오는 경우까지 검출하지 못하며 OEM 시간 동기화/실시간 보장은 별도다. 회귀 시험은 10ms 입력·15ms ALLOW·20ms 판정 제한에서 대기열의 50ms 초과 프레임이 STALE이며 ignition gate를 통과하지 못하는지 확인한다.
+
 ### 5.5 Phase 2 세부 결정 (2026-11-02 제안, 팀 확인 필요)
 
 §5.2~5.4가 정하지 않은 값을 다음처럼 정했다. 모두 프로젝트 선택값이며 단일 원본은 `config/signals/can.yaml`이다.

@@ -171,6 +171,12 @@ foreach(t test_can_input_validator test_vehicle_state_cache test_vehicle_state_p
 	target_link_libraries(${t} PRIVATE sil_gateway)
 	add_test(NAME ${t} COMMAND ${t})
 endforeach()
+add_executable(test_can_receive ECU/tests/unit/test_can_receive.cpp)
+target_include_directories(test_can_receive PRIVATE ECU/tests/unit)
+target_link_libraries(test_can_receive PRIVATE sil_gateway)
+add_test(NAME test_can_receive COMMAND test_can_receive)
+set_tests_properties(test_can_receive PROPERTIES TIMEOUT 5)
+
 add_executable(test_idps_adapter ECU/tests/unit/test_idps_adapter.cpp)
 target_include_directories(test_idps_adapter PRIVATE ECU/tests/unit)
 target_link_libraries(test_idps_adapter PRIVATE sil_gateway)

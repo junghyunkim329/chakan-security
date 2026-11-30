@@ -1,6 +1,6 @@
 # Gateway IDPS 구현과 실차 차이
 
-기준일: 2026-11-30 (Asia/Seoul). 상태: 실제 vxcan 기본/장애 반복·native BodyControl 판단·관측/차단 각 30분 정상 흐름의 21개 case를 통과했다. 본문 말미에 근거와 측정 한계를 기록하며, 이를 전체 IDPS/실차 검증 완료와 구분한다.
+기준일: 2026-11-30 (Asia/Seoul). `748dd44` 검증 상태: 실제 vxcan 기본/장애 반복·native BodyControl 판단·관측/차단 각 30분 정상 흐름의 21개 case를 통과했다. 본문 말미에 근거와 측정 한계를 기록하며, 이를 전체 IDPS/실차 검증 완료와 구분한다.
 
 ## 구현 구조
 
@@ -154,3 +154,25 @@ bash ECU/scripts/run/idps-can-test.sh --decision-timeout-us 20000 --extended --n
 모드별 1,794개 표본, 약 1,799초 구간에서 native PID의 CPU tick 차이와 RSS/VmHWM을 독립 집계했다. 이 값은 전체 실행의 정확한 CPU 합계나 종료 직전까지 포함한 절대 peak가 아니다. 원본 `metrics.json`, `resource-audit.json`, `independent-audit.json`은 로컬 결과에만 둔다. 최신 일반 권한 회귀는 pytest 97개(미실행 0), ECU CTest 18/18·IDPS CTest 2/2다. BodyControl의 전체 원격 서비스/LIN 경로와 kernel socket drop·물리 CAN·OEM 배포 적합성은 여전히 이 결과의 완료 주장 범위 밖이다.
 
 기록된 실행 환경은 x86_64·Linux 7.0.0-43-generic·논리 CPU 4개다. 동일 VM의 로컬 파일 기록과 지정한 입력 부하에서 얻은 결과이며 다른 target의 자원·지연 요구를 대신하지 않는다.
+
+
+## PR #11 수신 큐 지연 수정 (2026-11-30)
+
+[리뷰 댓글](https://github.com/junghyunkim329/chakan-security/pull/11#issuecomment-7269961677)은 IDPS가 timeout 이내 ALLOW를 반환하더라도 CAN 수신 큐 대기가 계속 누적되면 dequeue 시각이 오래된 ignition 상태를 최신화하는 문제를 지적했다. 기존 21-case 결과는 `748dd44`의 증거이며 이 변경 이후 결과로 재사용하지 않는다.
+
+`ECU/src/gateway/can_receive.hpp`와 Gateway의 `recvmsg` 수신 경로는 커널 `SO_TIMESTAMPNS_NEW` ancillary timestamp를 freshness·IDPS 관측 시각에 사용한다. 기존 3/5주기 임계값·정책·IDPS 판정 실패 우회·BodyControl ignition 조건은 유지한다. 수신 timestamp가 없거나 손상/잘림/미래값이면 dequeue 시각으로 대체하지 않고 캐시 갱신을 생략하며 `timestamp_errors`와 stderr로 기록한다. 기본·장애·정상 CAN 시험은 이 오류가 0인지 확인한다.
+
+근거는 [Linux timestamping 공식 문서](https://docs.kernel.org/networking/timestamping.html)의 커널 소프트웨어 수신 시각이다. realtime timestamp를 monotonic 캐시와 연결하려고 수신 전후 clock 상관값을 샘플링한다. 관측한 최대 realtime-minus-monotonic offset을 유지해 시계 조정 시 나이가 축소되는 것을 보수적으로 제한한다. 뒤로 조정된 시계나 긴 샘플링 선점은 상태 나이를 과대평가할 수 있다. 샘플 사이에서 발생했다가 되돌아온 시계 불연속까지 검출하는 보장은 없으며, 하드웨어 timestamp·ECU 생성 시각·OEM 시간 동기화·물리 CAN 지연을 검증한 것은 아니다.
+
+회귀 시험은 production 수신 helper·validator·C IPC·cache를 사용한다. 10ms마다 16개 정상 EngineStatus를 보내고 peer가 각 요청에 15ms 뒤 ALLOW를 반환한다(20ms timeout). 수정 전에는 54개 검사 중 3개가 실패해 실제 대기열의 50ms 초과 상태가 Fresh/ignition 허용으로 남는 것을 재현했다. 수정 후에는 판정 우회 0인 상태에서 STALE·ignition 거부를 확인했다. 일반 권한 시험은 UDP로 CAN 프레임을 운반하므로 vxcan 검증과 구분한다. CTest는 60ms 대기열 보존과 timestamp 누락/잘림 시 fallback 금지도 검사한다.
+
+실제 vxcan 재확인은 아직 실행 전이다. 다음 root 명령은 기존 기본 3-case와 새 `receive_backlog`를 수행한다. 새 case는 소유한 vxcan에서 실제 커널 수신 timestamp·validator·C IPC·cache ignition gate까지 검증하며, 지연 peer는 제어된 시험용 ALLOW 응답기다. full Gateway 경로는 앞의 기본 3-case가 다루며 LIN actuator 결과는 주장하지 않는다.
+
+```bash
+cd /home/shsh/chakan-security
+bash ECU/scripts/run/idps-can-test.sh --decision-timeout-us 20000
+```
+
+원본 데이터·실행 결과는 Git에 포함하지 않는다. 이전 각 30분 측정값은 이전 리비전의 기록으로 유지하며 변경 후 장시간 성능·SIL 통합 통과로 표현하지 않는다.
+
+이번 수정의 일반 권한 검증: 전체 ECU/IDPS pytest 141개 통과, subtest 14개 통과, root 전용 ECU CAN 주기 시험 1개 미실행. `SIL_CODEC_VECTORS=.../build/codec_vectors python3 -m pytest ECU/tests IDPS/tests -q`로 C/Python codec 대조도 포함했다. ECU CTest 19/19, IDPS CTest 2/2와 전체 빌드·Python 구문·diff 검사를 통과했다. 새 CTest의 socketpair가 샌드박스에서 차단돼 첫 시도는 중단했으며, socket 접근이 허용된 일반 사용자 실행으로 다시 확인했다. 루트 권한은 사용하지 않았다.

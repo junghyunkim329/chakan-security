@@ -24,6 +24,7 @@
 
 #include "body_control.hpp"
 #include "can_input_validator.hpp"
+#include "can_receive.hpp"
 #include "idps_adapter.hpp"
 #include "lin_master.hpp"
 #include "sil_diag_gen.h"
@@ -57,6 +58,12 @@ int open_can(const char *ifname)
 	fd = socket(PF_CAN, SOCK_RAW, CAN_RAW);
 	if (fd < 0) {
 		std::perror("[gateway] socket");
+		return -1;
+	}
+	const int timestamps = 1;
+	if (setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS_NEW, &timestamps, sizeof(timestamps)) < 0) {
+		std::perror("[gateway] receive timestamp");
+		close(fd);
 		return -1;
 	}
 	addr.can_family = AF_CAN;
@@ -97,6 +104,7 @@ struct Gateway {
 	std::atomic<std::uint64_t> malformed_requests{0};
 	std::atomic<std::uint64_t> frames_read{0};
 	std::atomic<std::uint64_t> diag_frames{0};
+	std::atomic<std::uint64_t> timestamp_errors{0};
 	std::shared_ptr<vsomeip::application> app;
 	std::unique_ptr<BodyNode> body;
 	std::unique_ptr<IdpsAdapter> idps;
@@ -121,15 +129,27 @@ bool is_diag_id(canid_t id)
 void can_rx_loop(Gateway &gw, int fd)
 {
 	pollfd pfd{fd, POLLIN, 0};
+	CanReceive receiver;
+	if (!receiver.enable(fd)) {
+		std::perror("[gateway] receive timestamp");
+		gw.stop = true;
+		gw.app->stop();
+		return;
+	}
 
 	while (!gw.stop) {
 		if (poll(&pfd, 1, 100) <= 0)
 			continue;
 		can_frame fr{};
-		ssize_t n = read(fd, &fr, sizeof(fr));
+		std::int64_t t = -1;
+		ssize_t n = receiver.read(fd, fr, t);
 		if (n != static_cast<ssize_t>(sizeof(fr)))
 			continue;
-		const std::int64_t t = now_ns();
+		if (t < 0) {
+			gw.timestamp_errors++;
+			std::fprintf(stderr, "[gateway] missing or invalid CAN receive timestamp; frame not applied\n");
+			continue;
+		}
 		if (is_diag_id(fr.can_id)) { // ISO-TP diagnostic traffic is handled by doip_gateway, not a PDU
 			if (gw.idps) gw.idps->diagnostic(fr,t);
 			gw.diag_frames++;
@@ -329,7 +349,7 @@ void print_report(Gateway &gw)
 			    sil_pdus[i].can_id, sil_pdus[i].name, static_cast<unsigned long long>(h.accepted),
 			    static_cast<unsigned long long>(h.rejected));
 	}
-	std::printf("]");
+	std::printf("], \"timestamp_errors\": %llu", static_cast<unsigned long long>(gw.timestamp_errors));
 	if (gw.idps) {
 		const auto s=gw.idps->stats();
 		std::printf(", \"idps\": {\"blocked_frames\": %llu, \"observations\": %llu, \"sent\": %llu, \"queue_drops\": %llu,"

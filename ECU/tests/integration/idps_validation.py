@@ -86,7 +86,7 @@ def faults(c,repeat):
         report=last_report(out/'gateway.stdout');s=report['idps']
         expected=4080 if kind=='observer_saturated' else 160 if kind=='worker_reconnect' else 80
         passed=(gateway.returncode==0 and fault['gateway_alive_after_fault'] and report['frames_read']==expected and
-                report['unattributed_errors']==0 and report['lost_frames']==0 and
+                report['timestamp_errors']==0 and report['unattributed_errors']==0 and report['lost_frames']==0 and
                 sum(p['rejected'] for p in report['pdus'])==0)
         if kind=='worker_delayed':passed=passed and s['bypasses']==40 and s['blocked_frames']==0 and s['last_rpm']==7000
         elif kind=='worker_reconnect':
@@ -115,6 +115,27 @@ def body(c):
     result={'case':'body_core','passed':bool(passed),'boundary':'native worker + adapter + production cache ignition gate + BodyControl decision; no remote authorization or LIN actuation claim'}
     (out/'verdict.json').write_text(json.dumps(result,indent=2))
     print(f'[CAN IDPS extended] body_core: {"PASS" if passed else "FAIL"}',flush=True)
+    return result
+
+
+def receive_backlog(c):
+    name='receive_backlog'
+    print('[CAN IDPS] receive_backlog: 10ms CAN input, 15ms ALLOW, 20ms timeout',flush=True)
+    out=c.out/name;out.mkdir();os.chown(out,c.user.pw_uid,c.user.pw_gid)
+    # Keep the private IPC socket path short and within this run's owned runtime.
+    local=c.runtime/name;local.mkdir(mode=0o700);os.chown(local,c.user.pw_uid,c.user.pw_gid)
+    probe=c.launch(c.gw,['python3','-I',c.root/'ECU/tests/integration/idps_receive_backlog.py',
+        '--iface',c.cif,'--output',local],out/'probe')
+    c.wait(lambda:(local/'ready').exists(),probe,'CAN backlog probe')
+    c.run('ip','netns','exec',c.veh,'python3','-I',c.inject_script,'--inject',c.vif,'0','1000',
+        out/'labels.jsonl',c.tx_marker,c.run_id,'16','0.01')
+    probe.wait(timeout=10)
+    for name in ['native.stdout','native.stderr']:
+        if (local/name).exists():(out/name).write_bytes((local/name).read_bytes())
+    result={'case':'receive_backlog','passed':probe.returncode==0,
+        'boundary':'actual vxcan ingress helper + validator + C IPC + cache ignition gate; controlled ALLOW peer, not full Gateway/LIN'}
+    (out/'verdict.json').write_text(json.dumps(result,indent=2))
+    print(f'[CAN IDPS] receive_backlog: {"PASS" if result["passed"] else "FAIL"}',flush=True)
     return result
 
 
@@ -176,7 +197,7 @@ def normal(c,mode,duration):
     manifest=json.loads((out/'worker/manifest.json').read_text())
     passed=(transport_ok and all(code is None for code in ecu_exit_before_cleanup) and
         consumer.returncode==gateway.returncode==worker.returncode==0 and
-        report['frames_read']>0 and s['blocked_frames']==s['bypasses']==s['queue_drops']==s['ack_failures']==0 and
+        report['frames_read']>0 and report['timestamp_errors']==0 and s['blocked_frames']==s['bypasses']==s['queue_drops']==s['ack_failures']==0 and
         s['observations']==s['sent']==report['frames_read'] and manifest['status']=='complete' and
         manifest['frames']==report['frames_read'] and manifest['candidates']==manifest['applied_drops']==0)
     if duration>=1800:passed=passed and consumer_elapsed>=1800

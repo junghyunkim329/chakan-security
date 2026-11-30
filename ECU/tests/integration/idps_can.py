@@ -104,13 +104,14 @@ def main(timeout_us,extended=False,normal_duration_s=0):
     out=ROOT/'IDPS/docs/results'/f'{time.strftime("%Y%m%d-%H%M%S")}_idps_can_{suffix}'
     out.mkdir(parents=True)
     source_paths=['ECU/tests/integration/idps_can.py','ECU/tests/integration/idps_validation.py',
-        'ECU/tests/unit/test_idps_adapter.cpp','ECU/src/gateway/gateway_main.cpp',
+        'ECU/tests/unit/test_idps_adapter.cpp','ECU/tests/unit/test_can_receive.cpp',
+        'ECU/tests/integration/idps_receive_backlog.py','ECU/src/gateway/can_receive.hpp','ECU/src/gateway/gateway_main.cpp',
         'ECU/src/gateway/vehicle_state_cache.cpp','ECU/src/gateway/vehicle_state_cache.hpp',
         'ECU/src/gateway/idps_adapter.cpp','ECU/src/gateway/idps_environment.cpp',
         'IDPS/src/idps_main.c','IDPS/src/idps_client.c','IDPS/src/idps_wire.c',
         'config/signals/can.yaml','config/diagnostics/uds.yaml']
     binaries=['build/vehicle_gateway','IDPS/build/canidpsd','build/ecu_engine','build/ecu_brake',
-        'build/ecu_steering','build/vehicle_state_consumer','build/test_idps_adapter']
+        'build/ecu_steering','build/vehicle_state_consumer','build/test_idps_adapter','build/test_can_receive']
     (out/'run-manifest.json').write_text(json.dumps({'schema_version':1,'run_id':suffix,
         'started':datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),'command':sys.argv,
         'commit':run('runuser','-u',user.pw_name,'--','git','-C',ROOT,'rev-parse','HEAD').strip(),
@@ -197,7 +198,7 @@ def main(timeout_us,extended=False,normal_duration_s=0):
             if not reports:raise RuntimeError(f'Gateway report missing: {caseout}')
             report=reports[-1];stats=report['idps']
             expected=1000 if case=='enforce' else 7000
-            ok=(gateway.returncode==0 and report['frames_read']==80 and stats['last_rpm']==expected and
+            ok=(gateway.returncode==0 and report['frames_read']==80 and report['timestamp_errors']==0 and stats['last_rpm']==expected and
                 stats['blocked_frames']==(10 if case=='enforce' else 0))
             if case=='worker_failed':ok=ok and stats['bypasses']>0
             if case!='worker_failed':
@@ -206,7 +207,7 @@ def main(timeout_us,extended=False,normal_duration_s=0):
                 if case=='enforce':ok=ok and manifest['applied_drops']==10
             verdicts.append({'case':case,'passed':bool(ok),'gateway_report':report})
             print(f'[CAN IDPS] {case}: {"PASS" if ok else "FAIL"}, frames={report["frames_read"]}, rpm={stats["last_rpm"]}, blocked={stats["blocked_frames"]}',flush=True)
-        if extended and all(v['passed'] for v in verdicts):
+        if all(v['passed'] for v in verdicts):
             import importlib.util
             from types import SimpleNamespace
             spec=importlib.util.spec_from_file_location('idps_validation',ROOT/'ECU/tests/integration/idps_validation.py')
@@ -214,7 +215,9 @@ def main(timeout_us,extended=False,normal_duration_s=0):
             ctx=SimpleNamespace(root=ROOT,out=out,runtime=runtime,gw=gw,veh=veh,ap=ap,cif=cif,vif=vif,
                 marker=marker,tx_marker=tx_marker,run_id=suffix,identity=identity,user=user,launch=launch,
                 run=run,stop=stop,wait=wait_for,timeout_us=timeout_us,inject_script=Path(__file__))
-            verdicts.extend(module.verify(ctx,normal_duration_s))
+            verdicts.append(module.receive_backlog(ctx))
+            if extended and verdicts[-1]['passed']:
+                verdicts.extend(module.verify(ctx,normal_duration_s))
         success=all(v['passed'] for v in verdicts)
         (out/'verdict.json').write_text(json.dumps({'passed':success,'cases':verdicts,'fixture':'synthetic registered valid-range pattern',
             'timeout_us_test_input':timeout_us,'physical_can_tested':False,'kernel_rx_drops':None},indent=2))

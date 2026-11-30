@@ -11,7 +11,7 @@ validation=importlib.util.module_from_spec(spec);spec.loader.exec_module(validat
 
 def test_failed_full_duration_run_does_not_qualify(monkeypatch,tmp_path):
     out=tmp_path/'normal';out.mkdir();(out/'worker').mkdir()
-    report={'component':'gateway','frames_read':80,'idps':{'blocked_frames':0,'bypasses':0,'queue_drops':0,'ack_failures':0,
+    report={'component':'gateway','frames_read':80,'timestamp_errors':0,'idps':{'blocked_frames':0,'bypasses':0,'queue_drops':0,'ack_failures':0,
         'observations':80,'sent':80}}
     (out/'gateway.stdout').write_text(json.dumps(report))
     (out/'consumer.stdout').write_text('{}')
