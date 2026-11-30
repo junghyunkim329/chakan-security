@@ -22,6 +22,7 @@ struct rt_input {
     json_object *metadata;
 };
 static int failure(rt_input *s,const char *why) {
+    rt_jstr(s->metadata,"error",why);rt_jint(s->metadata,"error_line",s->line);
     fprintf(stderr,"%s:line %" PRIu64 ": %s\n",s->member ? s->member:s->path,s->line,why); return -1;
 }
 static int byte(rt_input *s) {
@@ -72,6 +73,7 @@ static int record(rt_input *s,char *fields[6],size_t *count) {
         }
         s->record[s->length++]=(char)c;
     }
+    if (!s->length) return failure(s,"blank CSV record");
     if (!s->record) { s->record=malloc(1); if (!s->record) return -1; s->capacity=1; }
     s->record[s->length]='\0';
     for (size_t i=0;i<s->length;) {
