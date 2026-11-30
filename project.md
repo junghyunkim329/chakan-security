@@ -837,6 +837,8 @@ PDU에 counter, validity와 CRC를 두고 Gateway가 freshness와 오류 상태�
 - IDS 정상 trace에서 오탐 0건, 각 공격 fixture에서 기대 event 생성
 - 정상 시나리오 30분 1회와 각 공격 시나리오 seed 고정 5회에서 결과 수집
 
+2026-11-30 Issue #4 빌드 검증 범위 보정: 전체 ECU 빌드는 `SIL_REQUIRE_RUNTIME_DEPS=ON`을 기본으로 하며 고정된 local Boost.PropertyTree·vSomeIP 누락 시 configure를 실패시킨다. CI는 `ECU/scripts/ci/check-runtime-build.sh`로 execution_manager·test_manifest·vehicle_gateway·body_control_client·vehicle_state_consumer를 명시적으로 빌드하고 CTest를 수행한다. 축소 단위 빌드는 `build-reduced-unit`과 명시적 `-DSIL_REQUIRE_RUNTIME_DEPS=OFF`를 사용하고 제외된 런타임 검증 범위를 경고한다. 이는 §7.5의 고정 의존성과 누적 R155 §7.3.6의 시험 범위 추적을 적용한 빌드 통제이며 SIL 합격 수치·차량 권한·실차 주장 범위는 변경하지 않는다. 재현·검증 경계는 `ECU/docs/evidence/runtime-build-scope.md`를 따른다.
+
 ### 15.2 통합 시험
 
 - `ns_ap`에서 CAN device 직접 접근 실패
