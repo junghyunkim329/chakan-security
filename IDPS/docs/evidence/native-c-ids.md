@@ -67,3 +67,9 @@ Native 실행에서 ring의 초기 capacity 합계는 8,114 slot, 부하 후 16,
 로컬 결과는 `IDPS/docs/results/20261125_native_ids/`의 `benchmark-final.json`, `native-final-1/`~`native-final-3/`, `ffi-final-1/`~`ffi-final-3/`, `analysis-verified/`, `audit.json`, `sanitizers.json` 및 실행 스크립트에 보관했다. 이 경로는 새 checkout에 포함된 파일 링크가 아니라 실행 식별자다. 원본·binary·실행별 결과와 스크립트는 로컬 전용 보관 정책을 따른다.
 
 파일 입력의 모든 frame 수와 이벤트가 일치하고 skip/write failure가 없다는 것은 파일 처리 검증이다. SocketCAN kernel 수신 유실은 `null`로 남기며 ‘실제 CAN frame 유실 0’으로 표현하지 않는다. 기존 1초 SIL 합격, 모든 공격 탐지 또는 양산·실차 실시간성을 주장하지 않는다. R155 누적 §7.3.6·7.3.7과 지정 KISA 매뉴얼 7·17쪽은 시험·증거 추적 근거이고, 이 프로그램의 버퍼 수치나 CPU/RSS 목표를 정한 규정은 아니다.
+
+## 2026-11-30 실패 원인과 중단 보전 (#14)
+
+이미 발생한 실패와 종료 중 SIGINT/SIGTERM을 별개로 기록한다. 실패한 실행의 종료 코드는 2, manifest status는 `failed`, error는 최초 실패 원인으로 유지한다. `interrupted` boolean은 신호 수신 여부를 독립적으로 표시한다. 순수 중단은 기존 종료 코드 130·status `interrupted`를 유지하며 완료 산출물을 남기지 않는다. event fwrite를 두 번 실패시키고 두 번째 정리 단계에서 SIGTERM을 보내는 실제 실행 시험과, 초기화 실패에 초기 manifest 쓰기 실패가 겹치는 시험으로 원인 보전을 확인한다. 테스트 전용 interposer는 production 실행 경로에 포함되지 않는다.
+
+재현: `python3 -m pytest -q IDPS/tests/test_native_cli.py`. 누적 R155 §7.3.7(c)의 분석 자료 보전과 project.md §10·§11.2의 실패 가시성 취지를 적용한 SIL 오류 처리이며 규정이 이 JSON 필드 이름을 직접 정한 것은 아니다.
