@@ -176,3 +176,14 @@ bash ECU/scripts/run/idps-can-test.sh --decision-timeout-us 20000
 원본 데이터·실행 결과는 Git에 포함하지 않는다. 이전 각 30분 측정값은 이전 리비전의 기록으로 유지하며 변경 후 장시간 성능·SIL 통합 통과로 표현하지 않는다.
 
 이번 수정의 일반 권한 검증: 전체 ECU/IDPS pytest 141개 통과, subtest 14개 통과, root 전용 ECU CAN 주기 시험 1개 미실행. `SIL_CODEC_VECTORS=.../build/codec_vectors python3 -m pytest ECU/tests IDPS/tests -q`로 C/Python codec 대조도 포함했다. ECU CTest 19/19, IDPS CTest 2/2와 전체 빌드·Python 구문·diff 검사를 통과했다. 새 CTest의 socketpair가 샌드박스에서 차단돼 첫 시도는 중단했으며, socket 접근이 허용된 일반 사용자 실행으로 다시 확인했다. 루트 권한은 사용하지 않았다.
+
+
+### 실제 vxcan 재실행의 실패와 시험 필터 수정
+
+로컬 실행 `20261130-150815_idps_can_d5ab2d0e` (`5b388f3`)은 **3/4 통과, 전체 실패**다. observe·enforce·worker_failed는 각 80 frame을 처리했고 timestamp 오류·기존 counter 손실·입력 거부는 모두 0이다. enforce에서 시험 패턴 10개를 실제 거부하고 worker 종료 뒤 후속 40개를 우회했다. 관측/차단의 원본 관측 80개씩과 차단 적용 ACK 80개를 송신 라벨·순번·payload·수신 시각으로 대조했다. 실행 manifest의 모든 source hash는 기록 commit과 일치하고 binary 8개도 현재 빌드와 일치한다.
+
+새 receive_backlog는 EngineStatus 16개를 실제 송신했지만 native 수신 probe가 5초 제한에 도달했다. 따라서 STALE/ignition 회귀가 vxcan에서 검증됐다고 주장하지 않는다. 원인은 시험 필터 mask `0xE00007FF`에 CAN_ERR_FLAG가 들어간 것이다. [Linux v7.0 af_can.c `can_rcv_list_find`](https://github.com/torvalds/linux/blob/v7.0/net/can/af_can.c#L347-L355)는 mask의 이 비트가 설정되면 오류 메시지 전용 수신 목록을 선택한다. [공식 SocketCAN SFF 필터 설명](https://docs.kernel.org/networking/can.html#can-filter-usage-optimisation)에 따라 `CAN_EFF_FLAG | CAN_RTR_FLAG | CAN_SFF_MASK`로 고쳤다. 이는 시험용 수신 필터 수정이며 Gateway·IDPS 런타임과 freshness 임계값은 변경하지 않는다.
+
+루트 권한 없는 회귀 시험은 실제 AF_CAN socket을 전체 interface 수신에 등록한 뒤 `/proc/net/can/rcvlist_sff`에서 EngineStatus 데이터 구독을 확인한다. interface 생성이나 CAN 송신은 수행하지 않는다. 수정 전에는 동일 필터가 `rcvlist_err`에만 등록되어 실패했고, 수정 후에는 데이터 목록 등록과 기존 15ms ALLOW 회귀 시험이 통과했다. 새 vxcan 재실행은 여전히 대기 중이며 위 root 명령으로 실행한다.
+
+필터 수정 후 전체 ECU/IDPS pytest는 142개 및 subtest 14개 통과, root 전용 CAN 주기 시험 1개 미실행이다. 별도 코드 검토에서 CAN 모듈 자동 로딩 이전의 `/proc` 접근 가능성을 지적해 socket 생성 뒤 수신 목록을 읽도록 보완했다.

@@ -55,3 +55,24 @@ def test_queued_10ms_frames_stay_stale_under_15ms_allow(tmp_path):
             assert not worker.is_alive() and not errors,errors
         finally:
             if proc.poll() is None:proc.kill();proc.communicate()
+
+
+def test_engine_probe_joins_kernel_data_receive_list():
+    # Catch an error-filter subscription that starves normal 0x100 input.
+    # No interface creation or transmission; all-device receive registration only.
+    import importlib.util
+    from collections import Counter
+    spec=importlib.util.spec_from_file_location('backlog_probe',ROOT/'ECU/tests/integration/idps_receive_backlog.py')
+    probe=importlib.util.module_from_spec(spec);spec.loader.exec_module(probe)
+    def rows(name):
+        return Counter(line for line in (Path('/proc/net/can')/name).read_text().splitlines()
+                       if line.split() and line.split()[0]=='any' and len(line.split())>=3)
+    with socket.socket(socket.AF_CAN,socket.SOCK_RAW,socket.CAN_RAW) as receiver:
+        # Socket creation can autoload CAN modules on a freshly booted host.
+        before=rows('rcvlist_sff')
+        probe.configure_engine_filter(receiver)
+        receiver.bind(('',))
+        added=list((rows('rcvlist_sff')-before).elements())
+        assert any(line.split()[1].lower()=='100' for line in added), {
+            'new_data_subscriptions':added,
+            'error_subscriptions':Path('/proc/net/can/rcvlist_err').read_text()}

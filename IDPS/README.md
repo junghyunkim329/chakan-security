@@ -1,6 +1,6 @@
 # IDPS
 
-2026-11-30 PR #11 후속 수정: Gateway freshness에 커널 수신 시각을 반영해 IDPS 대기열의 오래된 상태가 최신화되는 문제를 수정했다. 일반 권한 회귀 시험은 통과했으며 변경 후 실제 vxcan 재확인은 대기 중이다. 기본 CAN runner에 `receive_backlog` 시험이 추가됐다. 앞서 수행한 21-case·30분 결과는 `748dd44`의 기록이며 수정 후 검증과 구분한다. [수정 근거와 재현 명령](docs/evidence/gateway-idps.md#pr-11-수신-큐-지연-수정-2026-11-30)을 참고한다.
+2026-11-30 PR #11 후속 수정: Gateway freshness에 커널 수신 시각을 반영해 IDPS 대기열의 오래된 상태가 최신화되는 문제를 수정했다. 일반 권한 회귀 시험은 통과했다. 실제 vxcan 재확인에서는 기본 3개가 통과하고 새 backlog 시험은 시험용 CAN 필터 오류로 시간 초과됐다. 필터를 수정했으며 재실행 대기 중이다. 기본 CAN runner에 `receive_backlog` 시험이 추가됐다. 앞서 수행한 21-case·30분 결과는 `748dd44`의 기록이며 수정 후 검증과 구분한다. [수정 근거와 재현 명령](docs/evidence/gateway-idps.md#pr-11-수신-큐-지연-수정-2026-11-30)을 참고한다.
 
 2026-11-30 `748dd44`의 후속 SIL 검증: 확장 CAN 시험 21/21 통과. worker 지연·재연결·관측 큐 포화를 각각 5회 확인했고, 관측/차단 모드 각각 정상 30분 동안 632,801 frame을 처리했다. 추가 차단·판정 우회·로그 전송 누락은 0이고 CAN→SOME/IP 수신 p99는 9.481/8.170ms였다. BodyControl은 native 판단 경계의 거부·회복을 확인했다. 실차 정책·kernel socket drop·전체 원격 BodyControl/LIN actuation 검증과의 차이는 [구현·검증 근거](docs/evidence/gateway-idps.md)를 따른다.
 

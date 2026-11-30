@@ -13,10 +13,17 @@ import time
 ROOT=Path(__file__).resolve().parents[3]
 
 
+def configure_engine_filter(receiver):
+    # CAN_ERR_FLAG in can_mask selects the kernel error-only receive list.
+    # Subscribe to the standard data ID using the official SFF filter flags.
+    mask=socket.CAN_EFF_FLAG | socket.CAN_RTR_FLAG | socket.CAN_SFF_MASK
+    receiver.setsockopt(socket.SOL_CAN_RAW,socket.CAN_RAW_FILTER,struct.pack("=II",0x100,mask))
+
+
 def main(iface,output):
     errors=[];endpoint=output/'peer.sock';digest='11'*32
     with socket.socket(socket.AF_CAN,socket.SOCK_RAW,socket.CAN_RAW) as rx, socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET) as server:
-        rx.setsockopt(socket.SOL_CAN_RAW,socket.CAN_RAW_FILTER,struct.pack('=II',0x100,0xE00007FF))
+        configure_engine_filter(rx)
         rx.bind((iface,));server.bind(str(endpoint));endpoint.chmod(0o600);server.listen(1);server.settimeout(5)
         def peer():
             try:
