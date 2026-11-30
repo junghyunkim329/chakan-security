@@ -173,3 +173,33 @@ def test_unread_late_reply_disconnect_is_not_a_protocol_error(worker, tmp_path):
         assert (m['frames'], m['protocol_errors'], m['unconfirmed']) == (1, 0, 0)
     finally:
         if proc.poll() is None: proc.kill(); proc.communicate()
+
+
+@pytest.mark.parametrize('malformed', [False, True])
+def test_failed_first_reconnect_cannot_recover_on_later_connection(worker, tmp_path, malformed):
+    policy = policy_file(tmp_path, [{'id': 'TEST', 'can_id': 0x100, 'dlc': 8,
+        'mask': 'ff00000000000000', 'value': '1200000000000000'}], 'sil_test')
+    endpoint = tmp_path/'sensor.sock'
+    proc = subprocess.Popen([str(worker), '--socket', str(endpoint), '--policy', str(policy),
+        '--mode', 'enforce', '--output-dir', str(tmp_path/'result')],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        wait_until(endpoint.exists, proc)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as first:
+            first.settimeout(3); first.connect(str(endpoint)); first.send(packet(kind=2))
+            assert len(first.recv(56)) == 56
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as failed:
+            failed.settimeout(3); failed.connect(str(endpoint))
+            if malformed: failed.send(b'invalid packet')
+            failed.shutdown(socket.SHUT_WR); assert failed.recv(56) == b''
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as later:
+            later.settimeout(3); later.connect(str(endpoint))
+            bypass = bytearray(packet()); bypass[39] = 1; later.send(bypass)
+            later.shutdown(socket.SHUT_WR); assert later.recv(56) == b''
+        proc.send_signal(signal.SIGTERM); _, err = proc.communicate(timeout=3)
+        assert proc.returncode == 0, err
+        m = json.loads((tmp_path/'result/manifest.json').read_text())
+        assert (m['frames'], m['unconfirmed'], m['protocol_errors']) == (1, 1, 2 if malformed else 1)
+        assert not any(r['bypassed'] for r in rows(tmp_path/'result/observations.jsonl'))
+    finally:
+        if proc.poll() is None: proc.kill(); proc.communicate()

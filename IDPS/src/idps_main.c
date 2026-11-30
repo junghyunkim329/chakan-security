@@ -153,6 +153,8 @@ int main(int argc,char **argv)
                 }
             }
         }
+        /* An empty or malformed first reconnect consumes this one opportunity. */
+        if (recovery) { unconfirmed+=pending!=0; pending=0; }
         free(iface); close(peer);
         if (result || once) break;
     }
