@@ -14,7 +14,7 @@ The aim is to make vehicle software interactions and security decisions easier t
 
 For further details, please see:
 
-- [Project specification](project.md) — architecture, scope, and design decisions (Korean).
+- [Project specification](project.en.md) — architecture, scope, and design decisions (English; [Korean original](project.md)).
 - [IDS/IDPS guide](IDPS/README.md) — implementation, datasets, and usage (Korean).
 - [Dashboard guide](dashboard/README.md) — monitoring and visualization (Korean).
 
