@@ -34,6 +34,21 @@ FILES = {
     "applications.jsonl": "application",
 }
 
+# Rows worth an alarm or an IPS line: every security event, and every
+# application result that is not a plain forward (or that bypassed the worker).
+# A Gateway bypass (worker error/late reply) reaches the worker as an *observation*
+# with bypassed=1, not as an application record (IDPS/src/idps_client.c).
+NOTABLE = ("(kind='security' OR (kind='application' AND (action!='forwarded' OR bypassed=1))"
+           " OR (kind='observation' AND bypassed=1))")
+# meta keys the ingest keeps current so the status poll never searches the whole table for them.
+LAST_NOTABLE = "last_notable_id"
+LAST_OBSERVATION = "last_observation_id"
+
+
+def last_key(name: str, run: int | None) -> str:
+    return name if run is None else f"{name}:{run}"
+
+
 DDL = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -79,6 +94,8 @@ CREATE TABLE IF NOT EXISTS records (
 );
 CREATE INDEX IF NOT EXISTS records_kind_id ON records(kind, id);
 CREATE INDEX IF NOT EXISTS records_match ON records(run_id, kind, session, sequence);
+-- Bypass re-reports, matched to drop candidates by (run_id, sequence) on every status poll.
+CREATE INDEX IF NOT EXISTS records_bypass ON records(run_id, kind, bypassed, sequence);
 CREATE TABLE IF NOT EXISTS run_counts (
     run_id INTEGER NOT NULL REFERENCES runs(id),
     kind TEXT NOT NULL,

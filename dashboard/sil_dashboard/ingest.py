@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .store import FILES, open_writer
+from .store import FILES, LAST_NOTABLE, LAST_OBSERVATION, NOTABLE, last_key, open_writer
 
 INT_FIELDS = ("session", "sequence", "source_timestamp_ns", "worker_received_ns", "can_id", "dlc", "validation_status")
 STR_FIELDS = ("experiment_id", "interface", "raw_data_8_bytes", "policy_file_sha256", "kind", "rule_id", "action")
@@ -266,6 +266,7 @@ class Ingestor:
                 if len(rows) + len(errors) >= self.batch_lines:
                     break
         with self.con:
+            before = self.con.execute("SELECT COALESCE(MAX(id), 0) FROM records").fetchone()[0]
             self.con.executemany(
                 "INSERT OR IGNORE INTO records(run_id,kind,src_offset,experiment_id,session,sequence,source_timestamp_ns,"
                 "worker_received_ns,interface,can_id,dlc,data,validation_status,rule_id,action,bypassed,policy_sha256,ingested_wall)"
@@ -277,6 +278,12 @@ class Ingestor:
                 "UPDATE files SET offset=?, lines=lines+? WHERE path=?", (new_offset, len(rows) + len(errors), str(path))
             )
             self._aggregate(rid, kind, rows)
+            # Newest alarm-worthy row and newest observation, read from just the rows added now (a rowid range).
+            for name, cond in ((LAST_NOTABLE, NOTABLE), (LAST_OBSERVATION, "kind='observation'")):
+                newest = self.con.execute(f"SELECT MAX(id) FROM records WHERE id>? AND {cond}", (before,)).fetchone()[0]
+                if newest is not None:
+                    self.con.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                                         [(last_key(name, None), str(newest)), (last_key(name, rid), str(newest))])
             if rows:
                 self.con.execute("UPDATE runs SET experiment_id=COALESCE(experiment_id, ?) WHERE id=?", (rows[0][3], rid))
         return len(rows)

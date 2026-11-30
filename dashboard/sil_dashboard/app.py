@@ -15,16 +15,10 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .store import STATUS_NAMES, open_reader
+from .store import LAST_NOTABLE, LAST_OBSERVATION, NOTABLE, STATUS_NAMES, last_key, open_reader
 
 STATIC = Path(__file__).with_name("static")
 
-# Rows worth an alarm or an IPS line: every security event, and every
-# application result that is not a plain forward (or that bypassed the worker).
-# A Gateway bypass (worker error/late reply) reaches the worker as an *observation*
-# with bypassed=1, not as an application record (IDPS/src/idps_client.c).
-NOTABLE = ("(kind='security' OR (kind='application' AND (action!='forwarded' OR bypassed=1))"
-           " OR (kind='observation' AND bypassed=1))")
 # Event-list filters offered to the screen (fixed set, never user SQL).
 EVENT_TYPES = {
     "all": "1=1",
@@ -94,8 +88,14 @@ def create_app(db: Path, poll_s: float = 0.5, status_every_s: float = 1.0) -> Fa
                 bypassed += r["n"]
         meta = {r["key"]: r["value"] for r in con.execute("SELECT key, value FROM meta")}
         heartbeat = float(meta.get("ingest_heartbeat_unix", "0") or 0)
-        last_obs = con.execute(f"SELECT MAX(id) m FROM records WHERE kind='observation'{where}", args).fetchone()["m"]
-        last_notable = con.execute(f"SELECT MAX(id) m FROM records WHERE {NOTABLE}{where}", args).fetchone()["m"]
+        def newest(name: str, cond: str) -> int | None:
+            stored = meta.get(last_key(name, run))
+            if stored is not None:
+                return int(stored)
+            # DB written before the ingest kept this value: search as before
+            return con.execute(f"SELECT MAX(id) m FROM records WHERE {cond}{where}", args).fetchone()["m"]
+        last_obs = newest(LAST_OBSERVATION, "kind='observation'")
+        last_notable = newest(LAST_NOTABLE, NOTABLE)
         if run is None:
             errors = con.execute("SELECT COUNT(*) c FROM ingest_errors").fetchone()["c"]
         else:
@@ -121,28 +121,34 @@ def create_app(db: Path, poll_s: float = 0.5, status_every_s: float = 1.0) -> Fa
 
     def prevention(con, run: int | None) -> dict:
         """Classify each drop candidate by the Gateway's actual application record."""
-        where, args = run_filter(run, "s.")
+        # The selected run filters the candidates; every other lookup is per candidate through an index.
+        cand_where, cand_args = run_filter(run, "c.")
         row = con.execute(
             "SELECT"
             " SUM(CASE WHEN a.action='idps_drop' THEN 1 ELSE 0 END) applied,"
-            " SUM(CASE WHEN a.id IS NULL AND b.bypassed=1 OR a.bypassed=1 THEN 1 ELSE 0 END) bypassed,"
-            " SUM(CASE WHEN a.id IS NULL AND b.bypassed IS NULL AND s.settled THEN 1 ELSE 0 END) unconfirmed,"
-            " SUM(CASE WHEN a.id IS NULL AND b.bypassed IS NULL AND NOT s.settled THEN 1 ELSE 0 END) in_flight,"
+            " SUM(CASE WHEN a.id IS NULL AND s.byp OR a.bypassed=1 THEN 1 ELSE 0 END) bypassed,"
+            " SUM(CASE WHEN a.id IS NULL AND NOT s.byp AND s.settled THEN 1 ELSE 0 END) unconfirmed,"
+            " SUM(CASE WHEN a.id IS NULL AND NOT s.byp AND NOT s.settled THEN 1 ELSE 0 END) in_flight,"
             " SUM(CASE WHEN a.id IS NOT NULL AND a.action!='idps_drop' AND a.bypassed=0 THEN 1 ELSE 0 END) other,"
             " COUNT(*) candidates"
             # A candidate is "settled" once the worker finished (manifest) or the Gateway already
             # applied a later frame of the same run; before that its result may simply not be ingested yet.
-            " FROM (SELECT c.*, (r.manifest IS NOT NULL OR EXISTS (SELECT 1 FROM records x WHERE x.run_id=c.run_id"
-            "   AND x.kind='application' AND (x.session>c.session OR (x.session=c.session AND x.sequence>c.sequence)))) settled"
-            "   FROM records c JOIN runs r ON r.id=c.run_id WHERE c.kind='security' AND c.action='drop_candidate') s"
+            # CASE stops at the manifest; the two EXISTS are separate so each is one index range lookup
+            # (an OR inside one EXISTS made SQLite scan every application of the run per candidate).
+            " FROM (SELECT c.*, CASE WHEN r.manifest IS NOT NULL THEN 1"
+            "   WHEN EXISTS (SELECT 1 FROM records x WHERE x.run_id=c.run_id AND x.kind='application' AND x.session>c.session) THEN 1"
+            "   WHEN EXISTS (SELECT 1 FROM records x WHERE x.run_id=c.run_id AND x.kind='application'"
+            "     AND x.session=c.session AND x.sequence>c.sequence) THEN 1 ELSE 0 END settled,"
+            # The bypass record may come in a later session of the same worker run (after reconnect);
+            # matched by (run_id, sequence) through the records_bypass index.
+            "   EXISTS (SELECT 1 FROM records y WHERE y.run_id=c.run_id AND y.kind='observation' AND y.bypassed=1"
+            "     AND y.sequence=c.sequence) byp"
+            f"   FROM records c JOIN runs r ON r.id=c.run_id WHERE c.kind='security' AND c.action='drop_candidate'{cand_where}) s"
             " LEFT JOIN records a ON a.run_id=s.run_id AND a.kind='application'"
-            "  AND a.session=s.session AND a.sequence=s.sequence"
-            # The bypass record may come in a later session of the same worker run (after reconnect).
-            " LEFT JOIN (SELECT run_id, sequence, MAX(bypassed) bypassed FROM records WHERE kind='observation' AND bypassed=1"
-            "  GROUP BY run_id, sequence) b ON b.run_id=s.run_id AND b.sequence=s.sequence"
-            f" WHERE 1=1{where}", args).fetchone()
-        observe = con.execute(f"SELECT COUNT(*) c FROM records WHERE kind='security' AND action='observe_candidate'"
-                              f"{run_filter(run)[0]}", run_filter(run)[1]).fetchone()["c"]
+            "  AND a.session=s.session AND a.sequence=s.sequence", cand_args).fetchone()
+        where, args = run_filter(run)
+        observe = con.execute("SELECT COALESCE(SUM(n), 0) c FROM run_counts WHERE kind='security'"
+                              f" AND action='observe_candidate'{where}", args).fetchone()["c"]
         return {k: (row[k] or 0) for k in ("candidates", "applied", "bypassed", "unconfirmed", "in_flight", "other")} | {"observe_only": observe}
 
     def notable(con, after: int, run: int | None, limit: int, kind: str = "all") -> list[dict]:

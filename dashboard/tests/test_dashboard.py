@@ -370,3 +370,24 @@ def test_damaged_compare_row_does_not_break_the_tab(tmp_path):
         ing.con.execute("INSERT INTO sil_tests VALUES ('x/verdict.json', 1, 'not json', '{', '{}')")
     r = TestClient(create_app(db)).get("/api/compare")
     assert r.status_code == 200 and len(r.json()["sil"]) == 1
+
+
+def test_stored_newest_ids_match_a_full_search(tmp_path, run_dir):
+    """Issue #17: the ingest keeps the newest notable/observation ids so the 1 s status poll does not search the table."""
+    import sqlite3
+    from sil_dashboard.store import NOTABLE
+    db = populate(tmp_path, run_dir)
+    client = TestClient(create_app(db))
+    con = sqlite3.connect(db)
+    want = {"last_notable_id": con.execute(f"SELECT MAX(id) FROM records WHERE {NOTABLE}").fetchone()[0],
+            "last_observation_id": con.execute("SELECT MAX(id) FROM records WHERE kind='observation'").fetchone()[0]}
+    for q in ("/api/status", "/api/status?run=1"):
+        st = client.get(q).json()
+        assert {k: st[k] for k in want} == want
+    assert con.execute("SELECT COUNT(*) FROM meta WHERE key LIKE 'last_%'").fetchone()[0] == 4  # global + run 1, two names
+    stored = client.get("/api/status").json()
+    with con:  # a DB from before this change has no stored ids: the search fallback gives the same answer
+        con.execute("DELETE FROM meta WHERE key LIKE 'last_%'")
+    old = client.get("/api/status").json()
+    assert {k: old[k] for k in want} == want and old["prevention"] == stored["prevention"]
+    assert con.execute("SELECT 1 FROM sqlite_master WHERE name='records_bypass'").fetchone()
