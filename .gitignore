@@ -64,3 +64,7 @@ coverage.xml
 # Project-authored PDF/DOCX documents outside docs/check remain shareable.
 /docs/check/
 docs/notion/meeting-*.md
+
+# personal presentation drafts and screenshots not referenced by any shared doc
+docs/notion/final-presentation-*.md
+docs/notion/img/
