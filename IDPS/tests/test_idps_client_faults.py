@@ -75,6 +75,15 @@ def joined(task):
     assert not thread.is_alive(), 'peer did not finish'
     assert not errors, errors
 
+@pytest.mark.parametrize('timeout,accepted', [(0, False), (1, True), (20_000, True),
+    (20_001, False), ((1 << 64)-1, False)])
+def test_explicit_sil_timeout_range(native, tmp_path, timeout, accepted):
+    client = native.canidps_client_create(str(tmp_path/'peer.sock').encode(), 1, timeout, HASH.encode(), 1)
+    try:
+        assert bool(client) is accepted
+    finally:
+        if client: native.canidps_client_destroy(client)
+
 def test_timeout_late_drop_is_not_applied_after_reconnect(native, listener):
     server, path = listener
     release = threading.Event()

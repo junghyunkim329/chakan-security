@@ -11,6 +11,8 @@
 namespace sil::gateway {
 class CanReceive {
     std::int64_t max_offset_=std::numeric_limits<std::int64_t>::min();
+    std::uint32_t last_drop_snapshot_=0;
+    std::uint64_t kernel_drops_=0,metadata_errors_=0;
     static std::int64_t clock_ns(clockid_t clock) {
         timespec t{};
         if (clock_gettime(clock,&t)!=0) return -1;
@@ -27,16 +29,31 @@ class CanReceive {
 public:
     bool enable(int fd) {
         const int enabled=1;
-        return sample() && setsockopt(fd,SOL_SOCKET,SO_TIMESTAMPNS_NEW,&enabled,sizeof(enabled))==0;
+        return sample() && setsockopt(fd,SOL_SOCKET,SO_TIMESTAMPNS_NEW,&enabled,sizeof(enabled))==0 &&
+            setsockopt(fd,SOL_SOCKET,SO_RXQ_OVFL,&enabled,sizeof(enabled))==0;
     }
+    // Last delivered cumulative snapshots; drops after the last delivered packet
+    // are not observable through this ancillary API.
+    std::uint64_t kernel_drops() const { return kernel_drops_; }
+    std::uint64_t metadata_errors() const { return metadata_errors_; }
     ssize_t read(int fd,can_frame &frame,std::int64_t &received) {
         received=-1;
         const bool before=sample();
-        alignas(cmsghdr) char control[CMSG_SPACE(sizeof(__kernel_timespec))]{};
+        alignas(cmsghdr) char control[CMSG_SPACE(sizeof(__kernel_timespec))+CMSG_SPACE(sizeof(std::uint32_t))]{};
         iovec io{&frame,sizeof(frame)};
         msghdr message{};message.msg_iov=&io;message.msg_iovlen=1;
         message.msg_control=control;message.msg_controllen=sizeof(control);
         const auto size=recvmsg(fd,&message,0);
+        if (size>=0 && (message.msg_flags&MSG_CTRUNC)) ++metadata_errors_;
+        if (size>=0 && !(message.msg_flags&MSG_CTRUNC)) {
+            for (auto *c=CMSG_FIRSTHDR(&message);c;c=CMSG_NXTHDR(&message,c)) {
+                if (c->cmsg_level!=SOL_SOCKET || c->cmsg_type!=SO_RXQ_OVFL) continue;
+                if (c->cmsg_len!=CMSG_LEN(sizeof(std::uint32_t))) { ++metadata_errors_;continue; }
+                std::uint32_t snapshot=0;std::memcpy(&snapshot,CMSG_DATA(c),sizeof(snapshot));
+                kernel_drops_+=static_cast<std::uint32_t>(snapshot-last_drop_snapshot_);
+                last_drop_snapshot_=snapshot;
+            }
+        }
         if (!before || !sample() || size!=static_cast<ssize_t>(sizeof(frame)) ||
             (message.msg_flags&(MSG_TRUNC|MSG_CTRUNC))) return size;
         for (auto *c=CMSG_FIRSTHDR(&message);c;c=CMSG_NXTHDR(&message,c)) {

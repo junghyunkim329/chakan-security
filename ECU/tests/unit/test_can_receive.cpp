@@ -10,12 +10,45 @@
 #include <thread>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <poll.h>
 using namespace sil::gateway;
 static std::int64_t mono() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 int main(int argc,char **argv) {
+    if (argc==5 && std::string(argv[1])=="overflow") {
+        const int fd=std::stoi(argv[2]);
+        CanReceive receiver;CHECK(receiver.enable(fd));
+        auto *client=canidps_client_create(argv[3],1,20'000,argv[4],0);
+        CHECK(client!=nullptr);if (!client) return TEST_REPORT();
+        std::puts("READY");std::fflush(stdout);
+        unsigned frames=0,markers=0;bool drained=false;
+        while (markers<2) {
+            pollfd ready{fd,POLLIN,0};
+            if (poll(&ready,1,200)<=0) {
+                if (!drained) { std::puts("DRAINED");std::fflush(stdout);drained=true; }
+                else { CHECK(false);break; }
+                continue;
+            }
+            can_frame raw{};std::int64_t received=-1;
+            CHECK_EQ_INT(receiver.read(fd,raw,received),sizeof(raw));
+            CHECK(received>0);++frames;
+            if (frames==1) {
+                canidps_frame query{};query.sequence=1;query.timestamp_ns=received;
+                query.can_id=raw.can_id;query.dlc=raw.can_dlc;
+                std::strcpy(query.interface_name,"vxcan_gw");
+                CHECK_EQ_INT(canidps_client_decide(client,&query),CANIDPS_BYPASS);
+            }
+            markers+=raw.can_id==0x7ff;
+        }
+        canidps_client_stats stats{};canidps_client_get_stats(client,&stats);
+        CHECK_EQ_INT(stats.bypasses,1);CHECK(stats.max_query_ns>=20'000'000);
+        std::printf("{\"received\":%u,\"kernel_rx_drops\":%llu,\"max_query_ns\":%llu}\n",frames,
+            static_cast<unsigned long long>(receiver.kernel_drops()),
+            static_cast<unsigned long long>(stats.max_query_ns));
+        canidps_client_destroy(client);return TEST_REPORT();
+    }
     if (argc==1) {
         int pair[2]{-1,-1};
         const auto opened=socketpair(AF_UNIX,SOCK_DGRAM,0,pair);

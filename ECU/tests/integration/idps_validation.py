@@ -87,8 +87,9 @@ def faults(c,repeat):
         expected=4080 if kind=='observer_saturated' else 160 if kind=='worker_reconnect' else 80
         passed=(gateway.returncode==0 and fault['gateway_alive_after_fault'] and report['frames_read']==expected and
                 report['timestamp_errors']==0 and report['unattributed_errors']==0 and report['lost_frames']==0 and
+                report['kernel_rx_drops']==0 and report['rx_metadata_errors']==0 and
                 sum(p['rejected'] for p in report['pdus'])==0)
-        if kind=='worker_delayed':passed=passed and s['bypasses']==40 and s['blocked_frames']==0 and s['last_rpm']==7000
+        if kind=='worker_delayed':passed=passed and s['bypasses']==40 and s['blocked_frames']==0 and s['last_rpm']==7000 and s['max_query_ns']>=c.timeout_us*1000
         elif kind=='worker_reconnect':
             manifest=json.loads((out/'worker-restarted/manifest.json').read_text())
             passed=passed and s['bypasses']==40 and s['blocked_frames']==10 and s['last_rpm']==1000
