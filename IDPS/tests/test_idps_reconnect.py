@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import select
 import socket
 import struct
 import subprocess
@@ -145,5 +146,30 @@ def test_new_pid_cannot_resolve_previous_process_query(worker, tmp_path):
         assert proc.returncode == 0, err
         m = json.loads((tmp_path/'result/manifest.json').read_text())
         assert (m['unconfirmed'], m['frames'], m['protocol_errors']) == (1, 2, 0)
+    finally:
+        if proc.poll() is None: proc.kill(); proc.communicate()
+
+
+def test_unread_late_reply_disconnect_is_not_a_protocol_error(worker, tmp_path):
+    policy = policy_file(tmp_path, [{'id': 'TEST', 'can_id': 0x100, 'dlc': 8,
+        'mask': 'ff00000000000000', 'value': '1200000000000000'}], 'sil_test')
+    endpoint = tmp_path/'sensor.sock'
+    proc = subprocess.Popen([str(worker), '--socket', str(endpoint), '--policy', str(policy),
+        '--mode', 'enforce', '--output-dir', str(tmp_path/'result')],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        wait_until(endpoint.exists, proc)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as first:
+            first.settimeout(3); first.connect(str(endpoint)); first.send(packet(kind=2))
+            assert select.select([first], [], [], 3)[0]
+            # Closing with unread reply can make the worker recv return ECONNRESET.
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as second:
+            second.settimeout(3); second.connect(str(endpoint))
+            bypass = bytearray(packet()); bypass[39] = 1; second.send(bypass)
+            second.shutdown(socket.SHUT_WR); assert second.recv(56) == b''
+        proc.send_signal(signal.SIGTERM); _, err = proc.communicate(timeout=3)
+        assert proc.returncode == 0, err
+        m = json.loads((tmp_path/'result/manifest.json').read_text())
+        assert (m['frames'], m['protocol_errors'], m['unconfirmed']) == (1, 0, 0)
     finally:
         if proc.poll() is None: proc.kill(); proc.communicate()

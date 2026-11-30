@@ -108,6 +108,7 @@ int main(int argc,char **argv)
         while (!rt_interrupted) {
             unsigned char packet[97]; ssize_t n=recv(peer,packet,sizeof(packet),0);
             if (n<0 && errno==EINTR) continue;
+            if (n<0 && (errno==ECONNRESET || errno==ENOTCONN)) break;
             if (!n) break;
             canidps_frame f; unsigned kind,action,bypass;
             if (n<0 || canidps_decode(packet,(size_t)n,&f,&kind,&action,&bypass) || memcmp(f.definition_hash,p.definition,32) ||
