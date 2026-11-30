@@ -283,6 +283,8 @@ CRC-8 프로젝트 프로파일:
 
 같은 날 `5b388f3`의 실제 vxcan 재시험(`20261130-150815_idps_can_d5ab2d0e`)은 기본 3-case 통과·backlog 1-case 시간 초과로 전체 실패했다. 시험 수신 필터의 CAN_ERR_FLAG가 정상 데이터 대신 커널 오류 수신 목록을 선택한 원인을 확인했고, Linux 공식 SFF filter 조합(EFF/RTR/SFF mask)으로 수정했다. 일반 권한 실제 커널 구독 회귀를 추가했다. Gateway·C IDPS runtime과 freshness 기준은 변경하지 않으며 실제 backlog 재검증 전까지 통과로 표기하지 않는다. 상세 근거·실패 기록·재실행 명령은 `IDPS/docs/evidence/gateway-idps.md`에 남긴다.
 
+필터 수정 후 `06875c7`의 실제 vxcan 재실행 `20261130-151354_idps_can_f2fdd401`은 관측·차단·worker 장애·수신 큐 backlog 4/4 통과했다. 기본 case별 80 frame, timestamp 오류·기존 counter 손실·입력 거부 0이며 등록 패턴 10개 추가 거부와 worker 실패 뒤 40개 판정 우회를 확인했다. backlog는 EngineStatus 16개·15ms ALLOW / 20ms timeout 조건에서 캐시 수신 나이 90.899ms, 판정 우회 0, native 검사 54/54 통과로 STALE·ignition 거부를 확인했다. source 16개·binary 8개 hash와 기본 원본 관측/적용 ACK를 대조했다. 이는 수신 helper·validator·C IPC·cache ignition gate의 회귀 확인이며 full 원격 BodyControl/LIN·물리 CAN 검증이나 변경 후 각 30분 성능 재측정으로 확대 해석하지 않는다.
+
 ### 5.5 Phase 2 세부 결정 (2026-11-02 제안, 팀 확인 필요)
 
 §5.2~5.4가 정하지 않은 값을 다음처럼 정했다. 모두 프로젝트 선택값이며 단일 원본은 `config/signals/can.yaml`이다.

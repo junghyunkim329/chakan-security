@@ -1,5 +1,8 @@
-# build outputs (rebuild with CMake)
-/build/
+# Build outputs (rebuild with CMake), including alternate/local build trees.
+build/
+build-*/
+cmake-build-*/
+CMakeUserPresets.json
 
 # third-party sources and local installs (recreated by scripts/setup/build-vsomeip.sh, versions pinned there)
 /third_party/
@@ -17,13 +20,47 @@
 /IDPS/docs/superpowers/
 /.superpowers/
 
-# Python caches
-__pycache__/
-*.pyc
-.pytest_cache/
+# Temporary experiments and editor backups; keep test source and fixtures tracked.
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
 
-# personal
-/docs/check/*
-*.docx
-*.pdf
+# Raw runtime artifacts outside the per-run result directories.
+logs/
+dumps/
+captures/
+core
+core.[0-9]*
+*.core
+*.dump
+*.dmp
+
+# Python environments, caches and generated test/coverage reports.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Local credentials; share only example/template environment files.
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Local reference copies and personal meeting notes.
+# Project-authored PDF/DOCX documents outside docs/check remain shareable.
+/docs/check/
 docs/notion/meeting-*.md
