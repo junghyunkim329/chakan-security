@@ -679,6 +679,8 @@ IDS는 향후 IDPS로 발전할 가능성을 열어두고 제작하며, 대시�
 
 BodyControl은 실제 C worker·adapter·cache·요청 판단에서 추가 차단이 freshness를 갱신하지 않음, stale 시 창문 요청 거부, 정상 frame 복귀 후 재허용을 37개 검사로 확인했다. 원격 principal/IPsec·SOME/IP 요청부터 LIN actuator까지의 통합 영향은 이번 native 경계 시험으로 완료했다고 주장하지 않는다. kernel socket drop은 직접 계측하지 않아 미측정으로 남긴다. 일반 Linux의 지연 시험에서 20ms 요청 timeout의 실측 최대가 약 20.56ms였으며 hard real-time/WCET 보장이 아니다. 실행 source/binary hash는 검증 시점 파일과 일치했다.
 
+2026-11-30 Issue #12 우회 증거 보정: wire format은 유지하고, 동일 peer PID가 재연결한 직후 마지막 미확인 QUERY와 sequence·원본 frame 전체가 일치하는 bypassed 관측만 그 QUERY의 우회 결과로 연결한다. 관측·실제 적용 기록을 남기되 frame·후보를 중복 집계하지 않고, 다른 중복·변경된 frame은 거부한다. 재현 명령·증거 경계는 `IDPS/docs/evidence/gateway-idps.md`의 Issue #12를 따른다.
+
 ### 10.2 CAN 데이터셋 실험 방향 (2026-11-24 사용자 지정)
 
 IDS 제작 기준은 CAN 데이터셋을 활용한 실험을 포함하도록 보완한다. §2.1.1에 따라 실제 데이터가 기존 프로젝트 가정·선택값과 충돌하면 실제 데이터를 우선하고 기준서를 갱신한다. 기존 SIL 구현과 외부 차량 데이터의 평가 결과는 §2.2에 따라 구분한다. 외부 데이터에 §5의 프로젝트 ID·byte 배치·CRC/counter·신호 범위를 그대로 적용하지 않는다. 해당 데이터의 차량·버스·형식·라벨·신호 정의와 제공 범위를 확인한 뒤 지원 규칙을 확정한다.
