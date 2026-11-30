@@ -54,6 +54,7 @@ public:
 
 	Freshness freshness(unsigned pdu_index, std::int64_t now_ns) const;
 	bool pdu_degraded(unsigned pdu_index, std::int64_t now_ns) const;
+	bool ignition_ok(std::int64_t now_ns) const;
 	GatewayState state(std::int64_t now_ns) const;
 	VehicleStateSnapshot snapshot(std::int64_t now_ns) const;
 	void shutdown() { shutdown_ = true; }

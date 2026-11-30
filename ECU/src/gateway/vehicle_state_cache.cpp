@@ -70,6 +70,14 @@ bool VehicleStateCache::pdu_degraded(unsigned pdu_index, std::int64_t now_ns) co
 	return health_[pdu_index].consecutive_errors >= kErrorLimit || freshness(pdu_index, now_ns) != Freshness::Fresh;
 }
 
+bool VehicleStateCache::ignition_ok(std::int64_t now_ns) const
+{
+	const auto &h = health_[SIL_PDU_PT_ENGINESTATUS];
+	return freshness(SIL_PDU_PT_ENGINESTATUS, now_ns) == Freshness::Fresh &&
+	       !pdu_degraded(SIL_PDU_PT_ENGINESTATUS, now_ns) && h.last.flags.valid &&
+	       h.last.raw[SIL_PT_ENGINESTATUS_IGNITION_ON] == 1;
+}
+
 GatewayState VehicleStateCache::state(std::int64_t now_ns) const
 {
 	if (shutdown_)

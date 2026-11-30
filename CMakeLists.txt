@@ -90,13 +90,26 @@ target_include_directories(sil_services INTERFACE ${SIL_GEN_DIR})
 add_dependencies(sil_services sil_services_gen)
 
 # ---- Vehicle Gateway ----
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SIL_JSONC REQUIRED IMPORTED_TARGET json-c)
+file(SHA256 "${CMAKE_SOURCE_DIR}/config/signals/can.yaml" idps_can_hash)
+file(SHA256 "${CMAKE_SOURCE_DIR}/config/diagnostics/uds.yaml" idps_diag_hash)
+file(SHA256 "${CMAKE_SOURCE_DIR}/ECU/src/common/include/sil/pdu_codec.h" idps_codec_hash)
+string(SHA256 idps_definition "${idps_can_hash}:${idps_diag_hash}:${idps_codec_hash}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/signals/can.yaml config/diagnostics/uds.yaml ECU/src/common/include/sil/pdu_codec.h)
+file(WRITE "${SIL_GEN_DIR}/sil_idps_identity.h" "#define CANIDPS_DEFINITION_SHA256 \"${idps_definition}\"\n")
+file(WRITE "${SIL_GEN_DIR}/idps-observe-policy.json" "{\"schema_version\":1,\"kind\":\"registered_frame_patterns\",\"definition_sha256\":\"${idps_definition}\",\"purpose\":\"observation\",\"rules\":[]}\n")
+add_library(sil_idps_transport STATIC IDPS/src/idps_wire.c IDPS/src/idps_client.c)
+target_include_directories(sil_idps_transport PUBLIC IDPS/include)
 add_library(sil_gateway STATIC
+	ECU/src/gateway/idps_adapter.cpp
+	ECU/src/gateway/idps_environment.cpp
 	ECU/src/gateway/can_input_validator.cpp
 	ECU/src/gateway/vehicle_state_cache.cpp
 	ECU/src/gateway/lin_master.cpp
 	ECU/src/gateway/body_control.cpp)
 target_include_directories(sil_gateway PUBLIC ECU/src/gateway)
-target_link_libraries(sil_gateway PUBLIC sil_can sil_services sil_lin)
+target_link_libraries(sil_gateway PUBLIC sil_can sil_services sil_lin sil_idps_transport PkgConfig::SIL_JSONC)
 
 # ---- Execution Manager (project.md §8) ----
 add_library(sil_em STATIC ECU/src/adaptive/execution-manager/supervisor.cpp)
@@ -158,6 +171,16 @@ foreach(t test_can_input_validator test_vehicle_state_cache test_vehicle_state_p
 	target_link_libraries(${t} PRIVATE sil_gateway)
 	add_test(NAME ${t} COMMAND ${t})
 endforeach()
+add_executable(test_can_receive ECU/tests/unit/test_can_receive.cpp)
+target_include_directories(test_can_receive PRIVATE ECU/tests/unit)
+target_link_libraries(test_can_receive PRIVATE sil_gateway)
+add_test(NAME test_can_receive COMMAND test_can_receive)
+set_tests_properties(test_can_receive PROPERTIES TIMEOUT 5)
+
+add_executable(test_idps_adapter ECU/tests/unit/test_idps_adapter.cpp)
+target_include_directories(test_idps_adapter PRIVATE ECU/tests/unit)
+target_link_libraries(test_idps_adapter PRIVATE sil_gateway)
+add_test(NAME test_idps_adapter COMMAND test_idps_adapter)
 
 add_executable(test_lin ECU/tests/unit/test_lin.c)
 target_include_directories(test_lin PRIVATE ECU/tests/unit)
@@ -189,6 +212,8 @@ add_test(NAME body_security_config
 	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ECU/tests/tools/test_body_security_config.py)
 add_test(NAME vsomeip_runtime
 	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ECU/tests/tools/test_vsomeip_runtime.py)
+add_test(NAME idps_can_runner
+	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ECU/tests/tools/test_idps_can_runner.py)
 
 add_test(NAME boost_package_integrity
 	COMMAND ${Python3_EXECUTABLE} -m pytest -q -p no:cacheprovider

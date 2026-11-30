@@ -1,6 +1,6 @@
 # Adaptive Vehicle Cybersecurity SIL
 
-문서 기준일: 2026-11-24
+문서 기준일: 2026-11-30
 
 설계 기준: AUTOSAR Adaptive Platform R25-11 참고
 
@@ -74,6 +74,18 @@
 
 확인을 요청할 때는 미정 항목, 지금 결정이 필요한 이유, 영향받는 작업, 현실적인 선택지와 권장안을 제시한다. 임시값, OEM 요구사항 또는 개발 편의상의 기본값을 조용히 만들어 사용하지 않는다. 미정 결정과 독립적인 작업만 계속할 수 있다.
 
+#### 2.1.1 IDS 제작에서 실제 데이터 우선 (2026-11-24 사용자 확정)
+
+**IDS는 실제 데이터와 확인된 차량 동작을 기준으로 제작한다. 실제 데이터의 확인된 사실과 이 문서의 기존 가정·프로젝트 선택값이 충돌하면 실제 데이터를 우선하고 이 문서를 수정한다.** 이 충돌의 우선순위는 사용자가 이번에 결정했으므로 같은 우선순위를 다시 승인받지 않는다.
+
+- 주 데이터셋은 AutoHack이며 HCRL은 비교용이다. 데이터셋·차량·버스·주행 세션별 원본과 라벨 의미를 확인하고, 해당 차량의 정상 데이터로 ID·DLC·시간 특성을 산출한다. 다른 차량이나 기존 SIL의 수치를 복사하지 않는다.
+- 관측한 정상 특성과 탐지 임계값의 선택을 구분한다. 측정값·산출식·사용한 정상 구간·출처·hash를 남기며, 공격 데이터나 최종 평가 결과에 맞춰 수치를 조정해 성능을 부풀리지 않는다. 정상 관측 목록을 완전한 OEM 허용 목록으로 간주하지 않는다.
+- 원본의 손상·라벨 불일치·기록 공백을 실제 차량 동작으로 단정하지 않는다. 자료가 불일치하면 품질 문제와 해석 근거를 기록한다. 신호 배치·물리 범위·checksum·counter 정의가 확보되지 않은 검사는 추정 구현하지 않고 지원 범위를 명시한다.
+- 기존 §5·§9·§11.2의 SIL ID·형식·타이밍·수치와 §15의 SIL 합격 기준은 외부 데이터의 사양이 아니다. 외부 데이터에서 관측할 수 있는 공격과 제공된 정답에 맞춰 시험하고, 성립하지 않는 조건은 통과한 것으로 처리하지 않는다.
+- 데이터가 기존 가정과 충돌하면 근거·변경 이유·영향받는 IDS configuration·재검증 항목을 이 문서와 `IDPS/docs/evidence/`에 연결한다. 원본 분석으로 판별되지 않는 OEM 고유값이나 복수의 실질적 설계 선택은 §2.1의 확인 절차를 유지한다.
+
+이 결정은 IDS의 데이터 해석·규칙·검증 근거에 적용한다. 원본의 높은 전송률이 가상 CAN 송신 한도 변경을 자동 승인하는 것은 아니며, §11.3의 물리 CAN 금지·격리·송신 제한과 향후 IDPS 권한 결정은 유지한다. 파일 직접 분석은 CAN 송신과 구분한다.
+
 ### 2.2 기준 차량과 적용 범위 (2026-11-23 사용자 확정)
 
 차량 도메인 ECU는 **Toyota RAV4 2019~2021 가솔린 모델의 공개 CAN 정보를 참고하여 만든다.** 엔진·제동·조향·변속기 등 내연기관 차량의 역할을 유지하면서 공개 통신 구현과 신호 정의를 대조할 수 있어 이 차종군을 기준으로 선택했다. Hybrid와 Prime은 이 기준에 포함하지 않는다.
@@ -105,6 +117,7 @@ Ubuntu 공식 최소 사양보다 여유 있게 잡은 이유는 vSomeIP 빌드,
 
 - Adaptive 애플리케이션과 Gateway: C++20
 - CAN ECU 제어 코어와 PDU codec: C11
+- IDS 실행 프로그램: C11. 2026-11-25 사용자 확정에 따라 정책 로딩·파일 입력·탐지·버퍼링한 이벤트 기록은 Python 없이 독립 C 프로세스가 담당한다. Python은 정상 프로파일 생성과 완료된 C 실행의 사후 평가·분석에만 사용한다. Python 탐지·FFI 구현은 대조용으로만 유지하며 실행 경로에서 제외한다. 2026-11-28에는 기존 C++ Gateway의 SocketCAN 수신 뒤 별도 C worker를 연결했고, vxcan 관측·시험 패턴 추가 거부·worker crash 우회의 세 통합 시험을 통과했다. 파일 IDS 자체의 SocketCAN 입력·대시보드는 후속 범위다.
 - 시험 시나리오, 공격 도구, 결과 분석과 대시보드 API: Python 3
 - 빌드: CMake
 - C/C++ 단위 시험: CTest
@@ -265,6 +278,10 @@ CRC-8 프로젝트 프로파일:
 - 마지막 정상값은 화면에 표시할 수 있지만 `stale=true`를 반드시 함께 표시
 
 이 배수와 연속 횟수는 SIL 시험을 위한 프로젝트 정책이며 제조사 고장 허용 시간 요구사항이 아니다.
+
+2026-11-30 PR #11 수신 큐 지연 수정: freshness의 기준은 userspace dequeue 시각이 아니라 `SO_TIMESTAMPNS_NEW`로 얻은 커널 수신 시각이다. Gateway의 `recvmsg` 경로를 관측·차단·IDPS 미사용 모두에 적용하고, 기존 3/5주기와 BodyControl 상태 조건은 유지한다. Linux timestamp는 realtime이므로 수신 전후의 realtime/monotonic 상관값 중 실행 중 관측한 최대 offset으로 보수적으로 변환한다. 시계가 뒤로 움직이면 나이를 과대평가할 수 있으며 실행 중 과거 offset을 줄여 오래된 값을 최신화하지 않는다. timestamp 누락·잘림·미래값은 stderr에 기록하고 캐시에 적용하지 않는다. 이는 IDPS 오류 시 추가 판정 우회와 별개인 수신 시각 검증이다. [Linux timestamp 공식 문서](https://docs.kernel.org/networking/timestamping.html)의 소프트웨어 수신 시각을 사용하며 물리 CAN controller/hardware timestamp·송신 ECU 생성 시각을 보장하지 않는다. 시계 불연속이 샘플 사이에 발생했다가 되돌아오는 경우까지 검출하지 못하며 OEM 시간 동기화/실시간 보장은 별도다. 회귀 시험은 10ms 입력·15ms ALLOW·20ms 판정 제한에서 대기열의 50ms 초과 프레임이 STALE이며 ignition gate를 통과하지 못하는지 확인한다.
+
+같은 날 `5b388f3`의 실제 vxcan 재시험(`20261130-150815_idps_can_d5ab2d0e`)은 기본 3-case 통과·backlog 1-case 시간 초과로 전체 실패했다. 시험 수신 필터의 CAN_ERR_FLAG가 정상 데이터 대신 커널 오류 수신 목록을 선택한 원인을 확인했고, Linux 공식 SFF filter 조합(EFF/RTR/SFF mask)으로 수정했다. 일반 권한 실제 커널 구독 회귀를 추가했다. Gateway·C IDPS runtime과 freshness 기준은 변경하지 않으며 실제 backlog 재검증 전까지 통과로 표기하지 않는다. 상세 근거·실패 기록·재실행 명령은 `IDPS/docs/evidence/gateway-idps.md`에 남긴다.
 
 ### 5.5 Phase 2 세부 결정 (2026-11-02 제안, 팀 확인 필요)
 
@@ -631,6 +648,53 @@ DID는 프로젝트 내부 값이며 OEM DID가 아니다.
 
 대시보드는 모니터링 경로이며 차량 제어권을 갖지 않는다. Dashboard가 정지해도 ECU와 Gateway 통신은 계속되어야 한다.
 
+### 10.1 IDS 대시보드 연동과 IDPS 확장 방향 (2026-11-24 사용자 지정)
+
+IDS는 향후 IDPS로 발전할 가능성을 열어두고 제작하며, 대시보드를 만들어 탐지 결과와 연결한다. 현재 확정 범위는 이 확장 방향과 대시보드 연동 목표이며, 예방·차단 기능을 활성화한다는 결정은 아니다.
+
+- 탐지 결과를 공통 이벤트로 기록하고 저장·조회·화면 표시에서 같은 판정 근거를 추적할 수 있게 한다. 탐지 로직을 화면 실행 여부에 의존시키지 않는다.
+- 대시보드는 §10의 SQLite·FastAPI와 연결하는 방향을 따르며, 실시간 갱신의 WebSocket/SSE 선택과 API·이벤트 schema·주소·포트는 구현 전에 확정한다. 기존 모니터링 권한 경계를 유지한다.
+- 향후 IDPS의 예방 정책과 실행 결과는 탐지 사실과 구분해 연결할 수 있어야 한다. 실제 적용 위치·허용 동작·권한·오탐 영향·실패 시 동작·해제 및 복구는 §2.1에 따라 별도로 결정한다.
+- 근거는 사용자 지정 목표, 기존 §2.2의 IDPS 전후 비교 방향, §10의 비동기 모니터링 경계와 누적 R155 §7.3.6·7.3.7의 시험·탐지·예방·분석 데이터 취지다. 규정이 특정 모듈 구조나 대시보드 구현을 지정하는 것은 아니다. 이번 변경은 문서에 방향을 기록한 것이며, 코드·configuration·실행 권한은 변경하지 않는다.
+
+상세 연동·확장 기준은 `IDPS/IDS_제작_기준.md` §6.1~6.2에 둔다. 대시보드 중단·재연결·느린 소비자가 탐지와 ECU/Gateway 통신에 미치는 영향, 이벤트 표시와 저장의 일치성을 후속 시험으로 확인한다. IDPS 전후 비교는 동일 구성·시나리오·관측 지점에서 수행하며 실제 차량 예방 성능으로 일반화하지 않는다.
+
+2026-11-26 사용자 후속 결정: **대시보드는 다른 담당자가 제작하며, 이 작업은 기존 ECU Gateway에 직접 연결하는 IDPS 확장으로 진행한다. IDPS 오류 때는 전달을 유지하고, 별도 C 판정 프로세스의 응답 제한시간 초과도 Gateway가 우회하는 구조를 선택했다.** 추가 예방의 우회는 기존 ID/DLC/CRC/reserved/counter/valid/range와 BodyControl 권한·차량 상태 검증의 해제를 뜻하지 않는다. 현재 `vehicle_gateway`의 캐시 반영 경계와 별도 `doip_gateway` 진단 경로를 구분하며, 같은 CAN에 이미 전송된 frame 제거 또는 전체 차량 예방을 주장하지 않는다.
+
+이 결정은 연결 대상·오류 시 방향·프로세스 분리를 확정한 것이며 IDPS 코드 구현·차단 활성화를 완료한 것은 아니다. 첫 차단 규칙, rate의 집계 대상, 공유 캐시와 BodyControl에 미치는 영향, 오류 후 자동/수동 복구 및 IPC 계약은 세부 설계 확인 대상으로 남긴다. 실제 IPC timeout·배포 설정에는 임의의 기본값을 두지 않고 기존 전체 경로 p99 50ms를 IPC 예산으로 바꾸지 않는다. AutoHack 정상 프로파일은 현재 SIL PDU의 차단 정책으로 이식하지 않는다. 공개 차량용 IDPS 구조와 확인되지 않은 OEM 설정의 구분은 `IDPS/docs/evidence/idps-public-design-basis.md`에 정리한다. 승인된 추가 정책을 이 문서에 먼저 기록한 뒤 해당 C 규칙·IPC·Gateway/cache·BodyControl·장애 중 전달·정상 복구·지연/손실 시험을 수행한다. 현재 setup이 §11.3의 소유 marker를 생성하지 않는 차이도 IDPS 시험 전 해결할 대상으로 추적한다.
+
+2026-11-28 사용자 구현 지시: 순서대로 제작하고 단계별 코드 점검·실차와의 차이·이유를 기록하며 지원 가능한 실차 구조를 우선한다. 기존 Gateway의 검증 결과와 원본 CAN 관측을 별도 C 프로세스에 전달하는 관측 연결부터 구현한다. 3배 초과 추가 차단·수동 재시작 고정은 확정하지 않는다. 후속 추가 차단 엔진은 SIL 신호/진단 정의 hash에 묶인 명시적 등록 패턴 정책만 처리하고, 관측 정책에는 차단 규칙을 자동 생성하지 않는다. 차단 실험은 정책 hash·응답 대기시간·복구 방식을 실행자가 명시해야 하며 기본값을 만들지 않는다. 이는 공개 N-IDPS의 등록 패턴·적용 전 검증과 차량 기능 영향 최소화 취지를 참고한 SIL 설계이며 OEM 승인 정책이 아니다. 후보·실제 적용·누락·오류 우회를 구분해 검증하고, 정식 근거와 실차 차이는 `IDPS/docs/evidence/`에 남긴다.
+
+2026-11-28 첫 가상 CAN 통합 시험 `IDPS/docs/results/20261128-141236_idps_can_44298d42/`: 관측 80 frame·추가 거부 0건, 차단 80 frame·등록 패턴 10건 실제 거부를 확인했다. 장애 시험은 worker 종료 래퍼를 기다리는 동안 약 2.1초가 지나 2초짜리 Gateway가 종료된 뒤 나머지 40 frame이 전송돼 실패했다. 장애 우회 성공의 증거로 사용하지 않는다. 이 시험은 종료 대기를 늘리는 대신 해당 시험 소유 worker process group의 `SIGKILL`로 갑작스러운 장애를 주입하고, Gateway 생존 중 후속 CAN 입력이 처리되는지 재검증한다. 정리 작업에는 기존의 정상 종료를 유지한다. 이는 시험 주입 방법 수정이며 운영용 timeout·복구 정책 변경이 아니다.
+
+2026-11-28 재실행 `20261128-142152_idps_can_3c43b9c6`에서 세 시험을 모두 통과했다. 관측 80 frame·추가 거부 0건, 차단 80 frame·등록 패턴 실제 거부 10건, worker SIGKILL 뒤 후속 40 frame의 추가 판정 우회·기존 검증 처리와 RPM 7000 반영을 확인했다. Gateway 처리 결과와 worker의 원본·후보·실제 적용 기록을 대조했다. 이는 등록된 SIL 시험 패턴과 process crash 경로의 검증이며 지연·포화·재연결·BodyControl·장시간/실차 검증 완료를 뜻하지 않는다. 사용자의 조건부 이름 변경 요청이 충족됐으므로 작업 디렉터리를 `IDS/`에서 `IDPS/`로 옮기고 빌드·Python module·시험·문서·Git 제외 경로를 갱신한다. 원본 데이터와 과거 실행 기록의 내용은 보존하며, 과거 기록 내부의 `IDS/` 경로는 변경 당시 경로로 남긴다. 수치·판정·권한은 이름 변경으로 바꾸지 않는다.
+
+2026-11-30 후속 검증 결정: 사용자는 현재 SIL의 관측·시험용 등록 패턴 정책으로 남은 장애·BodyControl·정상 30분 시험을 수행하고 한계를 명시하기로 확정했다. RPM=7000 시험 패턴에서 얻은 결과를 OEM 운영 정책의 오탐률로 주장하지 않는다. 기존 Gateway의 ignition/freshness 판단을 cache의 공용 함수로 옮겨 실제 요청 경로와 시험이 동일한 판정을 호출하게 하되 조건·권한·임계값은 바꾸지 않는다. worker 지연·포화·재연결, BodyControl 거부/회복, 생산 ECU→SOME/IP 정상 장시간 시험은 실행 결과로 따로 판정한다. 이 문단은 검증 완료 주장이 아니다.
+
+2026-11-30 후속 검증 결과: 로컬 실행 `IDPS/docs/results/20261130-021417_idps_can_cb37cfbb/`에서 총 21/21 case를 통과했다. 실제 Gateway/vxcan의 worker 지연·재연결·observer 포화를 각각 결정적 입력으로 5회 확인했다. 지연 시 후속 40 frame을 기존 검증으로 처리하고, 재연결 뒤 시험 패턴 10건을 다시 거부했다. 포화 시 Gateway는 4,080 frame을 처리하면서 관측 전송 누락 3,166건을 명시적으로 기록했고, 마지막 순번까지 관측 복구를 확인했다. 누락된 관측을 성공 기록으로 세지 않는다.
+
+관측/차단 모드의 production ECU→Gateway→SOME/IP consumer 정상 시험을 각각 실제 1,800초 이상 수행했다. 각 Gateway 수신 632,801 frame에서 추가 거부·우회·로그 누락·기존 counter 손실/입력 거부는 0이며, 전체 경로 수신 p99는 관측 9.481ms·차단 8.170ms로 기존 50ms 기준을 충족했다. 각 정상 관측의 순번·상태와 차단 모드의 실제 적용 ACK를 전수 대조했다. 이는 해당 SIL 시나리오·시험 패턴에서의 결과이며 OEM 정책의 정상 오탐률이 아니다. CPU·RSS 표본과 근거·범위는 `IDPS/docs/evidence/gateway-idps.md`에 기록한다.
+
+BodyControl은 실제 C worker·adapter·cache·요청 판단에서 추가 차단이 freshness를 갱신하지 않음, stale 시 창문 요청 거부, 정상 frame 복귀 후 재허용을 37개 검사로 확인했다. 원격 principal/IPsec·SOME/IP 요청부터 LIN actuator까지의 통합 영향은 이번 native 경계 시험으로 완료했다고 주장하지 않는다. kernel socket drop은 직접 계측하지 않아 미측정으로 남긴다. 일반 Linux의 지연 시험에서 20ms 요청 timeout의 실측 최대가 약 20.56ms였으며 hard real-time/WCET 보장이 아니다. 실행 source/binary hash는 검증 시점 파일과 일치했다.
+
+### 10.2 CAN 데이터셋 실험 방향 (2026-11-24 사용자 지정)
+
+IDS 제작 기준은 CAN 데이터셋을 활용한 실험을 포함하도록 보완한다. §2.1.1에 따라 실제 데이터가 기존 프로젝트 가정·선택값과 충돌하면 실제 데이터를 우선하고 기준서를 갱신한다. 기존 SIL 구현과 외부 차량 데이터의 평가 결과는 §2.2에 따라 구분한다. 외부 데이터에 §5의 프로젝트 ID·byte 배치·CRC/counter·신호 범위를 그대로 적용하지 않는다. 해당 데이터의 차량·버스·형식·라벨·신호 정의와 제공 범위를 확인한 뒤 지원 규칙을 확정한다.
+
+관련 Notion 회의록 `08 공격 도구와 IDS`(https://app.notion.com/p/40c3c28c0c7a80478e33d0f09c0e3385)는 `CAN Dataset` 자료 활용을 명시한다. **2026-11-24 사용자 재확정: AutoHack을 IDS 제작·평가의 주 데이터셋과 주 참고 자료로 사용한다. HCRL Car-Hacking은 비교용이며 우선 파일 분석 대상, ROAD는 규칙 기반 탐지의 한계 분석 근거로 사용한다.** AutoHack 원본 확보가 지연되어 HCRL부터 분석했으며, 이 선행 분석이 주 데이터셋을 HCRL로 바꾼다는 뜻은 아니다. 원본 데이터의 실제 배포 판·차량·버스·파일 목록은 확보한 파일과 출처를 대조해 기록한다.
+
+AutoHack 논문과 전체 공격 시나리오의 탐지 가능 범위는 `IDPS/docs/evidence/attack-scenario-coverage.md`에 대조한다. 논문의 클래스 이름과 §11.2의 개별 규칙을 동일시하지 않으며, 외부 차량에 대한 규칙 적용·검증 완료 또는 미정 임계값 승인으로 해석하지 않는다.
+
+2026-11-24 후속 AutoHack 원본 분석: 사용자 제공 `Autohack2025_Dataset.zip`(309,108,946 byte, SHA-256 `7b6112b98f775e2b66ca3aea229754ab1eb30b11020343a674f4c5723d570a51`)에서 train 6,922,600·test 2,711,497 frame을 집계하고 독립 검산했다. 12개 CSV의 행별 데이터·라벨 대응과 21개 ZIP 항목의 CRC가 일치했다. `Interface` 없는 표현은 UDS 세부 라벨을 Spoofing으로 합치므로 버스 정보 있는 표현과 원본 라벨을 보존한다. 정상 DLC는 2~8이며 C-CAN `0x366`은 정상 DLC 7이다. 학습 정상 ID 목록에 없는 시험 정상 frame은 321개이고, B-CAN의 수집 공백을 Suspension 정답으로 사용할 수 없다. §2.1.1에 따라 기존 SIL의 DLC 8·byte 6/7 보호 형식·일괄적인 주기/누락 기준을 외부 데이터에 적용하지 않는다. 상세 근거는 `IDPS/docs/evidence/autohack-file-profile.md`에 기록한다. 이 문단은 원본 분석 단계의 기록이며 후속 C11 구현·파일 평가 결과는 §11.2와 `IDPS/docs/evidence/autohack-rule-ids.md`에 연결한다. CAN 재생은 아직 수행하지 않았다.
+
+HCRL 출처는 https://sites.google.com/hksecurity.net/hcrl/Datasets/car-hacking-dataset 이다. 사용자 제공 `9) Car-Hacking Dataset.zip`을 `/tmp/hcrl-car-hacking.zip`에서 읽어 `IDPS/docs/results/20261124_hcrl_profile/raw/`에 로컬 보관했다. 분석은 원본 보존·파일 형식·정답 라벨·ID·DLC·시간 분포 확인부터 수행하며, 결과는 해당 실행의 manifest와 선별된 `IDPS/docs/evidence/` 문서로 연결한다. 공개 설명의 `T/R`은 주입/정상 frame 구분이며 공격 영향 구간 전체의 정답과 동일시하지 않는다. RPM/gear라는 공격명만으로 OEM 신호 위치·물리 허용 범위가 확인됐다고 간주하지 않는다.
+
+2026-11-24 HCRL 파일 분석에서 유효 frame 17,558,346개를 집계하고 독립 검산했다. 네 공격 CSV는 동일한 정상 suffix 891,068행을 포함하므로 파일 단위 분할만으로 중복 누출 방지가 보장되지 않는다. 긴 기록 공백은 ECU suspension 정답으로 취급하지 않으며, 별도 정상 로그 506.436571초와 불완전한 마지막 행 1개를 구분한다. 상세 관측·재현 경계는 `IDPS/docs/evidence/hcrl-file-profile.md`에 기록한다. 이는 데이터 품질·적용 범위 확인이며 IDS 성능 시험 완료나 기존 합격 기준 변경을 뜻하지 않는다.
+
+2026-11-24 사용자 확정 실험 순서: **데이터셋 파일 직접 분석으로 IDS를 먼저 검증한 뒤, 해당 데이터를 가상 CAN으로 재생해 수집·탐지·대시보드 연동을 확인한다.** 두 단계의 데이터 시각과 실행 시각·처리 지연을 구분하고, 재생 시에는 §11.3의 소유 확인과 송신 제한을 지킨다. 구체 재생 도구·변환 형식·버스 매핑·속도는 아직 확정하지 않는다.
+
+외부 데이터 실험의 상세 입력·시간·평가 경계는 `IDPS/IDS_제작_기준.md` §3.3에 기록한다. §15의 기존 SIL 합격 기준은 유지하며 외부 데이터셋의 성능 평가와 동일한 합격 주장으로 합치지 않는다. 이번 변경은 데이터셋 활용 방향과 확인한 출처를 기록한 것이며 실행 설정·보안 경계·수치 합격 기준을 변경하지 않는다.
+
 ## 11. 보안 구조와 공격 실험
 
 ### 11.1 기본 통제
@@ -647,6 +711,20 @@ DID는 프로젝트 내부 값이며 OEM DID가 아니다.
 
 ### 11.2 IDS 규칙
 
+2026-11-25 사용자 변경 지시: **IDS 실행 전체를 독립 C 프로그램으로 만들고 Python은 외부 분석 도구로 분리한다.** 기존 네 규칙·정책 JSON v1·관측값·시간 경계를 유지하면서 C가 ZIP/CSV 입력·정책 검증·탐지·이벤트 기록을 직접 수행한다. 버스·ID 직접 인덱스와 재사용 버퍼를 사용하고, per-ID window의 초기 저장 공간은 학습 정상 최대 관측 횟수로 준비한다. 공격 부하가 이를 넘으면 저장 공간 증가와 최대 사용량을 기록하며, 메모리 부족·기록 실패·중단을 조용한 frame/event 유실로 처리하지 않는다. 이는 OEM 한도나 고정 메모리·hard real-time 보장이 아니다.
+
+첫 실행 경로는 현재 AutoHack 파일 실습이며 C11·json-c·libarchive·OpenSSL EVP를 사용한다. 단일 스레드에서 버퍼가 차면 로컬 파일에 기록하는 backpressure 방식이고 화면·네트워크 전송을 기다리지 않는다. 기록 지연은 process read부터 batch flush의 kernel write 완료까지 측정하며 디스크 영구 저장이나 live CAN 수신 지연과 구분한다. 수집기·인터페이스/버스 매핑이 필요한 SocketCAN, 대시보드·예방 권한은 기존 후속 범위를 유지한다. 같은 원본·고정 정책·전체 이벤트 조건에서 기존 Python/FFI 방식과 처리량·CPU·최대 RSS·기록 지연·frame 수를 대조하고 성능 개선 여부를 측정값으로 보고한다. 이후 2026-11-24 문단은 이전 구현·평가의 이력이다.
+
+2026-11-25 독립 C 파일 IDS 검증: 원래 AutoHack 시험 2,711,497 frame·254,885개 event의 관측값이 기존 기준과 전수 일치했고 TP 144,840·FP 62,583·TN 2,494,597·FN 9,477을 유지했다. 동일한 전체 JSONL 기록 조건의 3회 교대 측정에서 process wall 중앙값은 Python/FFI 19.111초→C 2.895초, CPU 중앙값 19.09초→2.88초, 최대 RSS 31,448→10,204 KiB였다. 이는 해당 VM의 파일·cache·로컬 기록 조건이며 live CAN 또는 WCET 보장이 아니다. 테스트 77개, native CTest와 ASan·UBSan·LeakSanitizer를 통과했다. 실행 계약·메모리 증가·기록 지연·측정 경계와 독립 검토 결과는 `IDPS/docs/evidence/native-c-ids.md`를 따른다.
+
+2026-11-24 사용자 구현 시작 지시에 따라 외부 AutoHack 파일 IDS의 첫 실험 기준은 `IDPS/` 안에서 구현한다. 학습 `Normal` 행으로 버스·ID별 ID/DLC 관측 집합, 같은 ID의 연속 관측 두 frame이 모두 Normal일 때의 최소 간격, `(t-1초,t]`의 Normal 최대 횟수를 산출해 고정한다. 탐지는 라벨 없는 Frame으로 수행하며 최소 간격 미만·최대 횟수 초과를 기록한다. 이 정상 관측 경계 방식은 초기 프로젝트 실험 정책이며 OEM 요구사항이나 전 공격 탐지 보장이 아니다. 시험 자료로 수치를 재조정하지 않는다. 외부 데이터용 정책은 출처·수치 산출 방식·hash를 포함한 버전 1 JSON으로 보관하고 실제 값은 로컬 실행 결과에 둔다. 기존 `config/security-policy.yaml` 계획은 SIL 프로파일용으로 구분한다. 이벤트 버전 1은 이상 관측의 `warning`·`log_only` 상태이며 차량 위험 등급이나 차단 명령이 아니다. API·대시보드·IDPS 권한은 별도 범위로 유지한다.
+
+2026-11-24 사용자 후속 확정: 탐지 코어는 C11로 구현하고 Python은 분석·정책 생성·평가를 담당한다. C API는 프로파일과 11-bit CAN frame을 입력받아 네 규칙의 판정 근거를 반환하며 라벨·송신·차단 권한을 받지 않는다. C/P/B 버스별 ID 상태를 분리하고 상대 timestamp는 0~INT64_MAX microsecond 범위로 제한한다. C 단위 시험과 Python 기준 구현의 판정 대조를 수행한다. 파일 경로의 Python/FFI·파싱·로그 비용과 C 코어 성능을 구분하고 실차 실시간성·WCET를 보장한다고 주장하지 않는다.
+
+2026-11-24 외부 데이터 IDS v1 구현·평가: C11 API·코어(`IDPS/include/canids.h`, `IDPS/src/canids.c`)와 Python 도구(`IDPS/canids/`)를 구현했다. 306개 정상 프로파일을 고정해 원래 시험 2,711,497 frame을 평가했고 TP 144,840·FN 9,477·FP 62,583·TN 2,494,597이었다. C와 Python 기준 구현의 254,885개 rule 이벤트를 전수 대조해 판정 근거가 모두 일치했다. 정상 경보율은 2.4473%이며 공격 episode별 1초 탐지·전체 SIL 합격 기준 충족을 주장하지 않는다. Python/adapter/CLI 51개 테스트, native CTest와 ASan·UBSan·LeakSanitizer 검사를 통과했다. 규칙 근거, 측정 정책, 클래스별 미탐·오탐, C core와 파일 도구의 성능 구분 및 한계는 `IDPS/docs/evidence/autohack-rule-ids.md`에 기록한다. SocketCAN 수집·대시보드·예방 기능은 후속 범위다.
+
+아래 목록과 수치는 기존 SIL 프로파일의 기준이다. AutoHack을 주로 사용하는 외부 데이터 IDS에는 §2.1.1·§10.2를 적용한다. 실제 차량 데이터와 정의가 뒷받침하는 검사를 선택하고 차량·버스별 정상 특성에서 근거를 산출하며, 기존 3배·3주기 등의 숫자를 외부 데이터의 요구사항으로 강제하지 않는다.
+
 - 등록되지 않은 CAN ID
 - DLC 또는 reserved byte 불일치
 - 신호 범위 초과
@@ -662,7 +740,7 @@ DID는 프로젝트 내부 값이며 OEM DID가 아니다.
 - LIN protected ID, checksum 또는 schedule 위반
 - LIN 응답 연속 3회 누락
 
-임계값은 `config/security-policy.yaml`에서 관리하고 로그에 함께 저장한다. 정상 시나리오에서도 오탐이 없는지 먼저 확인한다.
+SIL 프로파일의 임계값은 `config/security-policy.yaml`에서 관리하고 로그에 함께 저장한다. 외부 AutoHack v1은 위에서 정한 출처·산출식·hash를 포함한 JSON 정책을 사용한다. 각 입력 범위의 정상 오탐을 따로 보고한다.
 
 ### 11.3 공격 도구 제한
 
@@ -741,7 +819,7 @@ PDU에 counter, validity와 CRC를 두고 Gateway가 freshness와 오류 상태�
 | 진단 | OEM DID/DTC, 권한, workshop와 backend 연계 | 프로젝트 DID/DTC와 교육용 SecurityAccess | OEM 자료와 HSM이 없음 | ISO-TP, UDS session, NRC, 권한 상태 | OEM 진단 적합성, 실제 key provisioning |
 | 보안키 | HSM/secure element, secure boot, 제조 provisioning | mode `0600` local secret | 무료 VM에 보안 하드웨어가 없음 | key 미노출, 권한과 실패 제한 | 물리 공격 저항, hardware-backed key |
 | 차량 동역학 | 센서, actuator, powertrain과 chassis plant | 재현 가능한 소프트웨어 시나리오 | 실제 차량과 plant model이 없음 | 메시지 일관성, 상태 전이, fault injection | 제동거리, 조향 안정성, 엔진 토크 |
-| IDS 성능 | 실제 traffic, ECU jitter, 다양한 차량 상태 | 합성 baseline과 라벨된 공격 | 실차 데이터가 없음 | 규칙 동작, 오탐·미탐과 탐지 지연의 SIL 측정 | 실차 탐지율 일반화 |
+| IDS 성능 | 실제 traffic, ECU jitter, 다양한 차량 상태 | 합성 SIL baseline과 외부 AutoHack·HCRL 실차 trace | 자체 실차 수집·탑재 환경이 없음 | 규칙 동작, 데이터셋별 오탐·미탐과 SIL 탐지 지연 측정 | 실차 탑재 성능과 모든 차량 상태로의 탐지율 일반화 |
 | 안전·인증 | ISO 26262 프로세스, 안전 목표, HIL·실차 시험 | 교육용 요구사항과 자동 시험 | 조직, 대상 차량과 인증 증거가 없음 | 요구사항-시험 추적과 실패 증거 | ASIL, homologation, 양산 승인 |
 
 실차와 다른 이유는 대부분 “무료라서”만이 아니다. 대상 차량의 요구사항, 하드웨어, DBC, 안전 목표와 승인된 시험 환경이 없기 때문이다. 소프트웨어 구조를 유사하게 만드는 것과 차량 성능을 입증하는 것은 별개의 문제다.
@@ -774,7 +852,7 @@ PDU에 counter, validity와 CRC를 두고 Gateway가 freshness와 오류 상태�
 
 각 실험은 `docs/results/YYYYMMDD-HHMMSS_<scenario>_<run-id>/`에 `manifest.json`, `labels.jsonl`, `ids-events.jsonl`, `summary.md`를 저장한다. `manifest.json`은 VM·kernel·dependency version, commit, seed, 시작·종료 시각, namespace/interface, rate·duration·frame count와 실행 명령을 포함한다. `labels.jsonl`은 ground truth 시작·종료와 attack type을 기록한다.
 
-2026-11-24 사용자 확정 보관 정책: 실행별 산출물은 `summary.md`, `verdict.json`, `report.json`, 배포 hash, packet capture와 raw log를 포함해 모두 로컬 결과 폴더에 보관하고 Git에는 포함하지 않는다. 기존 추적 파일은 로컬 원본을 유지한 채 Git 추적에서 제거한다. ECU·IDS 하위의 `docs/results/`도 같은 정책을 적용한다. 프로젝트를 받아 사용할 사람에게 필요한 재현 명령, 합격 기준, 주요 성공·실패와 한계는 `ECU/docs/evidence/` 또는 `IDS/docs/evidence/`에 선별해 정리한다. 기준서와 안내서에 나오는 과거 `docs/results/` 경로는 로컬 실행 기록의 식별자이며 새 checkout에 포함된 파일 링크를 의미하지 않는다. 완료된 내부 에이전트 작업계획과 세션 기록(`docs/superpowers/`, 각 도메인의 같은 경로, `.superpowers/`)도 로컬 전용으로 관리하고, 유지할 설계 근거는 정식 문서 경로로 옮긴다. 시험 구현·configuration·입력 fixture와 사용 안내서는 계속 버전 관리한다.
+2026-11-24 사용자 확정 보관 정책: 실행별 산출물은 `summary.md`, `verdict.json`, `report.json`, 배포 hash, packet capture와 raw log를 포함해 모두 로컬 결과 폴더에 보관하고 Git에는 포함하지 않는다. 기존 추적 파일은 로컬 원본을 유지한 채 Git 추적에서 제거한다. ECU·IDS 하위의 `docs/results/`도 같은 정책을 적용한다. 프로젝트를 받아 사용할 사람에게 필요한 재현 명령, 합격 기준, 주요 성공·실패와 한계는 `ECU/docs/evidence/` 또는 `IDPS/docs/evidence/`에 선별해 정리한다. 기준서와 안내서에 나오는 과거 `docs/results/` 경로는 로컬 실행 기록의 식별자이며 새 checkout에 포함된 파일 링크를 의미하지 않는다. 완료된 내부 에이전트 작업계획과 세션 기록(`docs/superpowers/`, 각 도메인의 같은 경로, `.superpowers/`)도 로컬 전용으로 관리하고, 유지할 설계 근거는 정식 문서 경로로 옮긴다. 시험 구현·configuration·입력 fixture와 사용 안내서는 계속 버전 관리한다.
 
 50ms, 1초와 3초는 실차 제조사 요구사항이 아니라 VM에서 반복 가능한 자동 시험을 위한 프로젝트 합격 기준이다. 시험 결과에는 VM 자원, kernel, dependency version, 부하, 표본 수와 측정 명령을 기록한다.
 

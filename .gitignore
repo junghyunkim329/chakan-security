@@ -8,13 +8,13 @@
 # Keep curated verification notes and reproduction instructions in docs/evidence.
 /docs/results/
 /ECU/docs/results/
-/IDS/docs/results/
+/IDPS/docs/results/
 
 # Completed agent work plans and session artifacts are local working records.
 # Durable specifications belong outside these directories.
 /docs/superpowers/
 /ECU/docs/superpowers/
-/IDS/docs/superpowers/
+/IDPS/docs/superpowers/
 /.superpowers/
 
 # Python caches
