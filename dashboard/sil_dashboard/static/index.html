@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIL IDS·IPS 모니터</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>SIL IDS·IPS 모니터</h1>
+  <nav class="tabs" role="tablist" aria-label="화면">
+    <button type="button" role="tab" data-tab="overview" aria-selected="true">개요</button>
+    <button type="button" role="tab" data-tab="log" aria-selected="false">CAN 로그</button>
+    <button type="button" role="tab" data-tab="compare" aria-selected="false">데이터셋 비교</button>
+  </nav>
+  <div class="controls">
+    <span id="sim-badge" class="sim" hidden title="시뮬레이션 데이터가 섞여 있습니다">시뮬레이션</span>
+    <select id="run" aria-label="실험"><option value="">모든 실험</option></select>
+    <button id="alarm" type="button" aria-pressed="false" title="소리와 브라우저 알림">알람 꺼짐</button>
+  </div>
+</header>
+
+<div id="toasts" aria-live="assertive"></div>
+
+<main id="view-overview" class="view">
+  <section id="banner" class="banner idle" aria-live="polite">
+    <div class="b-main">
+      <span class="b-dot"></span>
+      <div>
+        <div class="b-state" id="b-state">연결 중</div>
+        <div class="b-sub" id="b-sub"></div>
+      </div>
+    </div>
+    <div class="b-rate"><span id="b-rate">–</span><small>frame/s</small></div>
+  </section>
+
+  <section class="kpis" aria-label="요약">
+    <div class="kpi ids"><span class="k">IDS 탐지</span><span class="v" id="k-ids">–</span></div>
+    <div class="kpi ips"><span class="k">IPS 차단</span><span class="v" id="k-drop">–</span></div>
+    <div class="kpi byp"><span class="k">우회</span><span class="v" id="k-bypass">–</span></div>
+    <div class="kpi unc"><span class="k">미확인</span><span class="v" id="k-unconf">–</span></div>
+  </section>
+
+  <div class="main-grid">
+    <section class="card chart-card">
+      <div class="card-h"><h2>탐지 추이</h2><span class="meta" id="tl-basis"></span></div>
+      <div id="timeline" class="timeline" role="img" aria-label="시간대별 IDS 탐지 건수"></div>
+      <span id="tl-tip" class="tip" hidden></span>
+    </section>
+
+    <section class="card feed-card">
+      <div class="card-h">
+        <h2>최근 탐지</h2>
+        <div class="seg" role="group" aria-label="종류">
+          <button type="button" data-type="all" aria-pressed="true">전체</button>
+          <button type="button" data-type="ids" aria-pressed="false">IDS</button>
+          <button type="button" data-type="ips" aria-pressed="false">IPS</button>
+          <button type="button" data-type="bypass" aria-pressed="false">우회</button>
+        </div>
+      </div>
+      <ul id="events" class="feed"></ul>
+    </section>
+
+    <div class="sub-grid">
+    <section class="card">
+      <div class="card-h"><h2>차단 결과</h2><span class="meta" id="p-total"></span></div>
+      <div class="stack" id="p-bar" role="img" aria-label="차단 후보의 처리 결과"></div>
+      <ul class="stack-legend" id="p-legend"></ul>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><h2>탐지 규칙</h2></div>
+      <ol id="rules" class="ranks"></ol>
+    </section>
+    </div>
+  </div>
+</main>
+
+<main id="view-log" class="view" hidden>
+  <div class="log-grid">
+    <section class="card">
+      <div class="card-h"><h2>실시간 CAN 로그</h2><button id="pause" type="button" aria-pressed="false">일시정지</button></div>
+      <div class="scroll"><table class="log">
+        <thead><tr><th>시각</th><th>CAN ID</th><th>DLC</th><th>Data</th><th>검증</th><th>처리</th></tr></thead>
+        <tbody id="live"></tbody></table></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>CAN ID별</h2></div>
+      <div class="scroll"><table class="ids">
+        <thead><tr><th>CAN ID</th><th class="num">frame</th><th class="num">거부</th><th>마지막</th></tr></thead>
+        <tbody id="canids"></tbody></table></div>
+    </section>
+  </div>
+</main>
+
+<main id="view-compare" class="view" hidden>
+  <section class="card">
+    <div class="card-h"><h2>SIL 시험 대조</h2><span class="meta">시험 기록 ↔ IDPS 기록</span></div>
+    <div id="cmp-sil"></div>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2>AutoHack 데이터셋 평가</h2><span class="meta">canids evaluate 결과</span></div>
+    <div id="cmp-autohack"></div>
+  </section>
+</main>
+
+<dialog id="detail" aria-labelledby="dt-title">
+  <div class="dlg-h"><h2 id="dt-title">탐지 상세</h2><button type="button" id="dt-close">닫기</button></div>
+  <div id="dt-body"></div>
+</dialog>
+
+<footer><span id="errs"></span></footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
