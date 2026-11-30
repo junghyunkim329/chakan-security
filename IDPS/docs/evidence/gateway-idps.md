@@ -210,6 +210,6 @@ receive_backlog는 실제 vxcan에서 EngineStatus 16개를 수신했다. 송신
 
 ### Issue #12: 늦은 응답 뒤 재연결 우회 기록 (2026-11-30)
 
-worker는 같은 peer PID의 마지막 미확인 QUERY를 연결 종료 뒤에도 기억한다. 같은 PID의 재연결 첫 패킷이 동일 sequence·timestamp·CAN ID·DLC·8-byte payload·검증 상태·정의 hash·interface를 가진 `OBSERVATION(bypassed=1)`이고 실제 동작이 추가 차단이 아닌 경우에만 그 QUERY의 우회 결과로 기록한다. 원본 QUERY와 우회 결과는 observations에서 구분하고, 실제 적용 결과는 applications에도 연결한다. frame·후보 수를 두 번 세지 않으며 미확인은 해소한다. wire format과 추가 차단 정책은 유지한다. 그 외 중복·변경된 frame·재연결 APPLIED는 기존 단조 검사에 따라 거부한다. 후속 PID로 바뀌거나 결과 없이 종료하면 미확인은 그대로 남긴다.
+worker는 같은 peer PID의 마지막 미확인 QUERY를 연결 종료 뒤에도 기억한다. 같은 PID의 재연결 첫 패킷이 동일 sequence·timestamp·CAN ID·DLC·8-byte payload·검증 상태·정의 hash·interface를 가진 `OBSERVATION(bypassed=1)`이고 실제 동작이 추가 차단이 아닌 경우에만 그 QUERY의 우회 결과로 기록한다. 원본 QUERY와 우회 결과는 observations에서 구분하며, 같은 우회 결과를 applications에 중복 기록하지 않는다. frame·후보 수를 두 번 세지 않으며 미확인은 해소한다. wire format과 추가 차단 정책은 유지한다. 그 외 중복·변경된 frame·재연결 APPLIED는 기존 단조 검사에 따라 거부한다. 첫 재연결이 빈 연결 또는 잘못된 packet으로 끝나면 복구 기회를 소비하고 미확인 기록을 유지한다. 후속 PID로 바뀌거나 결과 없이 종료하면 미확인은 그대로 남긴다.
 
 실제 C client와 C worker 사이에서 첫 reply의 send만 시험 전용 LD_PRELOAD fixture로 지연시켰다. client의 명시적 20ms timeout→같은 frame 우회 보고→다음 frame 판정을 확인한다. 회귀 명령: `python3 -m pytest -q IDPS/tests/test_idps_reconnect.py IDPS/tests/test_idps_process.py IDPS/tests/test_idps_client_faults.py`. 이는 로컬 IPC 장애 회귀이며 물리 CAN·전체 차량 예방·WCET 검증이 아니다. 근거는 누적 R155 §7.3.7(c)의 분석 데이터 보전 취지와 project.md §10.1의 후보·적용·오류 우회 구분이다.

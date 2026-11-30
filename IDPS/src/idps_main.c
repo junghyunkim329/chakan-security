@@ -122,8 +122,7 @@ int main(int argc,char **argv)
                 recovery=0;
                 if (kind==CANIDPS_OBSERVATION && bypass && action!=CANIDPS_DROPPED && same_frame(&f,&previous)) {
                     pending=0;
-                    if (record(frames,&f,iface,run,p.hash_hex,session,"observation","",actions[action],1) ||
-                        record(applications,&f,iface,run,p.hash_hex,session,"application","",actions[action],1)) { result=2; break; }
+                    if (record(frames,&f,iface,run,p.hash_hex,session,"observation","",actions[action],1)) { result=2; break; }
                     continue;
                 }
                 ++unconfirmed; pending=0;

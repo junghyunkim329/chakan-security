@@ -80,6 +80,7 @@ def test_timeout_reconnect_records_exactly_one_bypass_and_preserves_next_frame(
         bypass = [r for r in rows(observations) if r['bypassed']]
         assert len(bypass) == 1
         assert (bypass[0]['sequence'], bypass[0]['action']) == (1, 'forwarded')
+        assert [r['sequence'] for r in rows(applications)] == [2]
     finally:
         (tmp_path/'release').touch()
         if client: native.canidps_client_destroy(client)
