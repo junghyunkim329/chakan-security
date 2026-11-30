@@ -73,3 +73,9 @@ Native 실행에서 ring의 초기 capacity 합계는 8,114 slot, 부하 후 16,
 이미 발생한 실패와 종료 중 SIGINT/SIGTERM을 별개로 기록한다. 실패한 실행의 종료 코드는 2, manifest status는 `failed`, error는 최초 실패 원인으로 유지한다. `interrupted` boolean은 신호 수신 여부를 독립적으로 표시한다. 순수 중단은 기존 종료 코드 130·status `interrupted`를 유지하며 완료 산출물을 남기지 않는다. event fwrite를 두 번 실패시키고 두 번째 정리 단계에서 SIGTERM을 보내는 실제 실행 시험과, 초기화 실패에 초기 manifest 쓰기 실패가 겹치는 시험으로 원인 보전을 확인한다. 테스트 전용 interposer는 production 실행 경로에 포함되지 않는다.
 
 재현: `python3 -m pytest -q IDPS/tests/test_native_cli.py`. 누적 R155 §7.3.7(c)의 분석 자료 보전과 project.md §10·§11.2의 실패 가시성 취지를 적용한 SIL 오류 처리이며 규정이 이 JSON 필드 이름을 직접 정한 것은 아니다.
+
+## 2026-11-30 CSV 빈 레코드 진단 (#15)
+
+이번 사용자 확정에 따라 정상적인 마지막 LF/CRLF 또는 종결 개행 없는 마지막 레코드는 허용하고, 추가 빈 레코드는 끝과 중간 모두 거부한다. 빈 레코드를 자동 제거하거나 원본을 정규화하지 않는다. 오류는 `blank CSV record`와 물리 행 번호를 stderr 및 source metadata의 `error`·`error_line`에 남긴다. 실패한 입력의 complete는 false로 유지한다. CSV 파일·ZIP member 양쪽의 마지막 개행/빈 레코드와 중간 빈 레코드를 회귀시험한다. 앞선 이슈 댓글의 '끝 빈 줄 허용' 제안 대신 이번 사용자 결정을 따른다.
+
+재현: `python3 -m pytest -q IDPS/tests/test_csv_empty_records.py IDPS/tests/test_native_cli.py`. 원본 hash·탐지 규칙·정책 임계값은 유지한다. project.md §2.1.1의 원본 품질 기록과 누적 R155 §7.3.7(c)의 분석 자료 보전 취지를 적용한 SIL 입력 처리이며 표준이 이 CSV 정책을 직접 정한 것은 아니다.
