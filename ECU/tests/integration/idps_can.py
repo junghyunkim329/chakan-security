@@ -117,7 +117,7 @@ def main(timeout_us,extended=False,normal_duration_s=0):
         'commit':run('runuser','-u',user.pw_name,'--','git','-C',ROOT,'rev-parse','HEAD').strip(),
         'kernel':os.uname().release,'machine':os.uname().machine,'cpu_count':os.cpu_count(),
         'definition_sha256':identity,'timeout_us_test_input':timeout_us,'extended':extended,
-        'normal_duration_s_per_mode':normal_duration_s,'kernel_socket_drop_measurement':False,
+        'normal_duration_s_per_mode':normal_duration_s,'kernel_socket_drop_measurement':'SO_RXQ_OVFL last-delivered cumulative snapshot; unreported tail possible',
         'source_sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in source_paths if (ROOT/p).is_file()},
         'binary_sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in binaries if (ROOT/p).is_file()}},indent=2))
     runtime=Path('/run/vehicle-sil')/f'idps-{suffix}'
@@ -220,7 +220,9 @@ def main(timeout_us,extended=False,normal_duration_s=0):
                 verdicts.extend(module.verify(ctx,normal_duration_s))
         success=all(v['passed'] for v in verdicts)
         (out/'verdict.json').write_text(json.dumps({'passed':success,'cases':verdicts,'fixture':'synthetic registered valid-range pattern',
-            'timeout_us_test_input':timeout_us,'physical_can_tested':False,'kernel_rx_drops':None},indent=2))
+            'timeout_us_test_input':timeout_us,'physical_can_tested':False,
+            'kernel_rx_drops':{v['case']:v['gateway_report']['kernel_rx_drops'] for v in verdicts if 'gateway_report' in v},
+            'kernel_rx_drops_tail_unknown':True},indent=2))
         print(f'Results: {out}',flush=True)
         return 0 if success else 1
     except BaseException as exc:
@@ -250,6 +252,6 @@ if __name__=='__main__':
     parser.add_argument('--extended',action='store_true',help='Run fault, BodyControl core and normal-flow validation')
     parser.add_argument('--normal-duration-s',type=int,default=0,help='Explicit duration PER observe/enforce normal run; 1800 required for qualification')
     args=parser.parse_args()
-    if args.decision_timeout_us<=0:parser.error('timeout must be positive')
+    if not 1<=args.decision_timeout_us<=20_000:parser.error('timeout must be within 1..20000 us (SIL setting cap; no default)')
     if args.normal_duration_s<0 or (args.normal_duration_s and not args.extended):parser.error('normal duration requires --extended')
     raise SystemExit(main(args.decision_timeout_us,args.extended,args.normal_duration_s))

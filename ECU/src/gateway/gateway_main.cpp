@@ -61,8 +61,9 @@ int open_can(const char *ifname)
 		return -1;
 	}
 	const int timestamps = 1;
-	if (setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS_NEW, &timestamps, sizeof(timestamps)) < 0) {
-		std::perror("[gateway] receive timestamp");
+	if (setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS_NEW, &timestamps, sizeof(timestamps)) < 0 ||
+	    setsockopt(fd, SOL_SOCKET, SO_RXQ_OVFL, &timestamps, sizeof(timestamps)) < 0) {
+		std::perror("[gateway] receive timestamp/drop metadata");
 		close(fd);
 		return -1;
 	}
@@ -105,6 +106,8 @@ struct Gateway {
 	std::atomic<std::uint64_t> frames_read{0};
 	std::atomic<std::uint64_t> diag_frames{0};
 	std::atomic<std::uint64_t> timestamp_errors{0};
+	std::atomic<std::uint64_t> kernel_rx_drops{0};
+	std::atomic<std::uint64_t> rx_metadata_errors{0};
 	std::shared_ptr<vsomeip::application> app;
 	std::unique_ptr<BodyNode> body;
 	std::unique_ptr<IdpsAdapter> idps;
@@ -143,6 +146,8 @@ void can_rx_loop(Gateway &gw, int fd)
 		can_frame fr{};
 		std::int64_t t = -1;
 		ssize_t n = receiver.read(fd, fr, t);
+		gw.kernel_rx_drops=receiver.kernel_drops();
+		gw.rx_metadata_errors=receiver.metadata_errors();
 		if (n != static_cast<ssize_t>(sizeof(fr)))
 			continue;
 		if (t < 0) {
@@ -350,6 +355,8 @@ void print_report(Gateway &gw)
 			    static_cast<unsigned long long>(h.rejected));
 	}
 	std::printf("], \"timestamp_errors\": %llu", static_cast<unsigned long long>(gw.timestamp_errors));
+	std::printf(", \"kernel_rx_drops\": %llu, \"rx_metadata_errors\": %llu, \"kernel_rx_drops_tail_unknown\": true",
+		static_cast<unsigned long long>(gw.kernel_rx_drops),static_cast<unsigned long long>(gw.rx_metadata_errors));
 	if (gw.idps) {
 		const auto s=gw.idps->stats();
 		std::printf(", \"idps\": {\"blocked_frames\": %llu, \"observations\": %llu, \"sent\": %llu, \"queue_drops\": %llu,"
@@ -411,7 +418,10 @@ int main(int argc, char **argv)
 		else if (std::strcmp(argv[i],"--idps-timeout-us")==0 && i+1<argc) {
 			const char *value=argv[++i]; char *end=nullptr; errno=0;
 			idps_timeout=std::strtoull(value,&end,10);
-			if (!*value || *value=='-' || errno || *end || !idps_timeout) bad_args=true;
+			if (!*value || *value=='-' || errno || *end || !idps_timeout || idps_timeout>CANIDPS_MAX_TIMEOUT_US) {
+				std::fprintf(stderr,"IDPS timeout must be explicit, within 1..%u us (SIL setting cap)\n",CANIDPS_MAX_TIMEOUT_US);
+				bad_args=true;
+			}
 		}
 		else
 			bad_args = true;

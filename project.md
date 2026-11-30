@@ -681,6 +681,10 @@ BodyControl은 실제 C worker·adapter·cache·요청 판단에서 추가 차�
 
 2026-11-30 Issue #12 우회 증거 보정: wire format은 유지하고, 동일 peer PID가 재연결한 직후 마지막 미확인 QUERY와 sequence·원본 frame 전체가 일치하는 bypassed 관측만 그 QUERY의 우회 결과로 연결한다. 관측·실제 적용 기록을 남기되 frame·후보를 중복 집계하지 않고, 다른 중복·변경된 frame은 거부한다. 재현 명령·증거 경계는 `IDPS/docs/evidence/gateway-idps.md`의 Issue #12를 따른다.
 
+2026-11-30 Issue #13 사용자 확정: enforce 응답 대기시간은 실행자가 계속 명시하되 SIL 허용 상한을 20,000µs(20ms)로 제한한다. 기존 20ms 장애·backlog 시험을 기준으로 선택한 프로젝트 설정 한도이며 OEM 시간 요구사항이나 §15.2의 전체 경로 p99 50ms에서 도출한 예산이 아니다. 일반 Linux scheduling으로 실제 복귀 시각은 이를 초과할 수 있으며 hard real-time/WCET 보장은 없다. CLI·C client 입력 검증과 kernel CAN 수신 drop 계측을 함께 수정하고 worker 정지 회귀에서 대기시간과 손실을 분리해 재검증한다.
+
+2026-11-30 Issue #13 계측 검증: Gateway report에 SO_RXQ_OVFL의 마지막 전달 누적 snapshot을 `kernel_rx_drops`로 기록하고, ancillary 오류·종료 뒤 미관측 tail 가능성을 구분한다. PDU counter 손실 및 IDPS 관측 전송 누락과 합치지 않는다. 실제 vxcan의 worker 정지·재연결·포화 각 5회와 backlog·BodyControl native 경계를 포함한 20/20 case, CTest 19/19를 확인했다. 실측 정지 query 최대 20.274~20.468ms이며 실시간 보장을 주장하지 않는다. 강제 socket overflow에서 수신 11개·커널 손실 192개를 별도로 확인했다. 재현·source/binary identity·후속 변경과 주장 경계는 `IDPS/docs/evidence/idps-timeout-and-rx-loss.md`에 둔다.
+
 ### 10.2 CAN 데이터셋 실험 방향 (2026-11-24 사용자 지정)
 
 IDS 제작 기준은 CAN 데이터셋을 활용한 실험을 포함하도록 보완한다. §2.1.1에 따라 실제 데이터가 기존 프로젝트 가정·선택값과 충돌하면 실제 데이터를 우선하고 기준서를 갱신한다. 기존 SIL 구현과 외부 차량 데이터의 평가 결과는 §2.2에 따라 구분한다. 외부 데이터에 §5의 프로젝트 ID·byte 배치·CRC/counter·신호 범위를 그대로 적용하지 않는다. 해당 데이터의 차량·버스·형식·라벨·신호 정의와 제공 범위를 확인한 뒤 지원 규칙을 확정한다.

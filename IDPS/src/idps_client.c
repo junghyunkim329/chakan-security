@@ -52,7 +52,7 @@ canidps_client *canidps_client_create(const char *path,int enforce,uint64_t time
 {
     if (!path || path[0]!='/' || strlen(path)>=sizeof(((struct sockaddr_un *)0)->sun_path) ||
         (enforce!=0 && enforce!=1) || (reconnect!=0 && reconnect!=1) ||
-        (enforce && (!timeout_us || timeout_us>UINT64_MAX/1000)) || (!enforce && (timeout_us || hash))) return NULL;
+        (enforce && (!timeout_us || timeout_us>CANIDPS_MAX_TIMEOUT_US)) || (!enforce && (timeout_us || hash))) return NULL;
     canidps_client *c=calloc(1,sizeof(*c)); if (!c) return NULL;
     if (enforce && canidps_unhex(hash,c->policy_hash,32)) { free(c); return NULL; }
     c->fd=-1; c->enforce=enforce; c->reconnect=reconnect; c->timeout_ns=timeout_us*1000; strcpy(c->path,path); return c;

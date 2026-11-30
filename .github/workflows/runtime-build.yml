@@ -20,9 +20,11 @@ jobs:
       - name: Prepare approved Boost and vSomeIP inputs (foreground)
         run: runuser -u silbuilder -- env SIL_BUILD_CHILD=1 bash ECU/scripts/setup/build-vsomeip.sh
       - name: Require and build every runtime target
-        run: runuser -u silbuilder -- bash ECU/scripts/ci/check-runtime-build.sh
+        run: runuser -u silbuilder -- bash ECU/scripts/ci/check-runtime-build.sh "$GITHUB_WORKSPACE/build"
       - name: Check missing dependency and reduced build behavior
         run: runuser -u silbuilder -- python3 -m pytest -q ECU/tests/setup/test_runtime_dependencies.py
+      - name: Verify timeout limits and kernel receive overflow
+        run: runuser -u silbuilder -- python3 -m pytest -q ECU/tests/tools/test_idps_timeout.py ECU/tests/tools/test_receive_overflow.py
   idps-native:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
